@@ -1,0 +1,486 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Monitor,
+  Pause,
+  Play,
+  Smartphone,
+  Tablet,
+  X,
+} from 'lucide-react';
+import type { DeviceMode, Slide, SliderProject } from '../types/slider';
+import { resolveLayerForDevice } from '../utils/sliderReducer';
+import {
+  getInAnimationName,
+  getKenBurnsAnimation,
+  getLoopAnimationName,
+  getScrimBackground,
+  LayerVisualContent,
+  ParticleOverlay,
+  ShapeDividerSvg,
+} from './SlideVisualEffects';
+
+interface LivePreviewModalProps {
+  project: SliderProject | null;
+  onClose: () => void;
+}
+
+export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [device, setDevice] = useState<DeviceMode>('desktop');
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isHovered, setIsHovered] = useState(false);
+  const [parallaxOffset, setParallaxOffset] = useState({ x: 0, y: 0 });
+  const touchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!project) return;
+    setActiveIndex(0);
+    setIsPlaying(project.controls.autoplay && project.slides.length > 1);
+  }, [project]);
+
+  const totalSlides = project?.slides.length || 0;
+
+  const goTo = useCallback(
+    (nextIndex: number) => {
+      if (!project || totalSlides === 0) return;
+      if (project.controls.loop) {
+        setActiveIndex(((nextIndex % totalSlides) + totalSlides) % totalSlides);
+      } else {
+        setActiveIndex(Math.min(totalSlides - 1, Math.max(0, nextIndex)));
+      }
+    },
+    [project, totalSlides]
+  );
+
+  // Keyboard navigation
+  useEffect(() => {
+    if (!project) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (!project.controls.keyboardNavigation) return;
+      if (e.key === 'ArrowRight') goTo(activeIndex + 1);
+      if (e.key === 'ArrowLeft') goTo(activeIndex - 1);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [project, activeIndex, goTo, onClose]);
+
+  // Autoplay interval (zero-churn single interval)
+  useEffect(() => {
+    if (!project || !isPlaying || totalSlides <= 1) return;
+    if (project.controls.pauseOnHover && isHovered) return;
+
+    const intervalMs = project.controls.autoplayIntervalMs || 5500;
+    const timer = window.setInterval(() => {
+      setActiveIndex((prev) =>
+        project.controls.loop ? (prev + 1) % totalSlides : Math.min(totalSlides - 1, prev + 1)
+      );
+    }, intervalMs);
+
+    return () => window.clearInterval(timer);
+  }, [project, isPlaying, isHovered, totalSlides]);
+
+  if (!project) return null;
+
+  const currentSlide = project.slides[activeIndex] || project.slides[0];
+  if (!currentSlide) return null;
+
+  const stageWidthStyle =
+    device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
+  const stageHeightPx =
+    device === 'mobile'
+      ? project.mobileHeight
+      : device === 'tablet'
+      ? project.tabletHeight
+      : Math.min(project.height, 560);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!currentSlide.parallaxStrength) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    setParallaxOffset({
+      x: nx * currentSlide.parallaxStrength,
+      y: ny * currentSlide.parallaxStrength,
+    });
+  };
+
+  const renderSlideFrame = (slide: Slide, isFocused: boolean, keySuffix: string) => {
+    const kbAnim = isFocused
+      ? getKenBurnsAnimation(slide.background.kenBurns, slide.background.kenBurnsDurationSec)
+      : undefined;
+
+    return (
+      <div
+        key={`${slide.id}-${keySuffix}`}
+        className="relative h-full w-full overflow-hidden bg-slate-950"
+      >
+        {/* Background */}
+        <div
+          className="absolute inset-0 transition-transform duration-300 ease-out"
+          style={{
+            backgroundColor: slide.background.color,
+            backgroundImage:
+              slide.background.type === 'gradient' ? slide.background.gradient : undefined,
+            animation: kbAnim,
+            transform:
+              isFocused && slide.parallaxStrength > 0
+                ? `scale(1.06) translate3d(${-parallaxOffset.x}px, ${-parallaxOffset.y}px, 0)`
+                : undefined,
+          }}
+        >
+          {slide.background.type === 'image' && slide.background.imageUrl && (
+            <img
+              src={slide.background.imageUrl}
+              alt={slide.background.imageAlt || slide.title}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+              style={{
+                objectPosition: `${slide.background.focalX}% ${slide.background.focalY}%`,
+              }}
+            />
+          )}
+        </div>
+
+        {/* Contrast Scrim */}
+        <div
+          className="pointer-events-none absolute inset-0 z-[2]"
+          style={{ background: getScrimBackground(slide.background) }}
+        />
+
+        {/* Particles */}
+        <ParticleOverlay preset={slide.particles} />
+
+        {/* Shape Dividers */}
+        <ShapeDividerSvg config={slide.topDivider} position="top" />
+        <ShapeDividerSvg config={slide.bottomDivider} position="bottom" />
+
+        {/* Animated Layers */}
+        {slide.layers
+          .slice()
+          .sort((a, b) => a.zIndex - b.zIndex)
+          .map((layer) => {
+            const geo = resolveLayerForDevice(layer, device);
+            if (geo.hidden) return null;
+
+            const inAnim = isFocused ? getInAnimationName(layer.animation.inEffect) : 'none';
+            const loopAnim = isFocused ? getLoopAnimationName(layer.animation.loopEffect) : 'none';
+
+            const animList: string[] = [];
+            if (inAnim !== 'none') {
+              animList.push(
+                `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+              );
+            }
+            if (loopAnim !== 'none') {
+              animList.push(
+                `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
+                  layer.animation.delayMs + layer.animation.durationMs
+                }ms infinite`
+              );
+            }
+
+            return (
+              <div
+                key={`${layer.id}-${keySuffix}`}
+                className="absolute"
+                style={{
+                  left: `${geo.x}%`,
+                  top: `${geo.y}%`,
+                  width: `${geo.width}%`,
+                  zIndex: 15 + layer.zIndex,
+                  animation: animList.length > 0 ? animList.join(', ') : undefined,
+                }}
+              >
+                <LayerVisualContent
+                  layer={layer}
+                  resolvedFontSize={geo.fontSize}
+                  playKey={isFocused ? activeIndex + 1 : 0}
+                  isInteractivePreview
+                />
+              </div>
+            );
+          })}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Live preview: ${project.name}`}
+      className="fixed inset-0 z-50 flex flex-col bg-slate-950/95"
+    >
+      {/* Preview Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-4 py-3 text-white sm:px-6">
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-bold">{project.name}</h2>
+          <p className="text-xs text-slate-400">
+            <span className="capitalize">{project.type} mode</span> · Slide {activeIndex + 1} of{' '}
+            {totalSlides} · <span className="capitalize">{project.transition} transition</span>
+            {project.staticOverlay?.enabled && project.staticOverlay.layers.length > 0 && (
+              <> · Static overlay</>
+            )}
+          </p>
+        </div>
+
+        {/* Device Switcher */}
+        <div className="flex items-center gap-1 rounded-lg bg-slate-800 p-1">
+          {(
+            [
+              ['desktop', 'Desktop', <Monitor className="h-3.5 w-3.5" key="d" />],
+              ['tablet', 'Tablet', <Tablet className="h-3.5 w-3.5" key="t" />],
+              ['mobile', 'Mobile', <Smartphone className="h-3.5 w-3.5" key="m" />],
+            ] as const
+          ).map(([mode, label, icon]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setDevice(mode)}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
+                device === mode
+                  ? 'bg-white text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {icon}
+              <span className="hidden sm:inline">{label}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {totalSlides > 1 && (
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+            >
+              {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+              <span>{isPlaying ? 'Pause' : 'Autoplay'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close live preview"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Interactive Slider Viewport */}
+      <div className="flex flex-1 flex-col items-center justify-center overflow-auto p-4 sm:p-8">
+        <div
+          className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-2xl transition-all duration-200"
+          style={{
+            width: stageWidthStyle,
+            maxWidth: device === 'desktop' ? '1200px' : stageWidthStyle,
+            height: `${stageHeightPx}px`,
+          }}
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => {
+            setIsHovered(false);
+            setParallaxOffset({ x: 0, y: 0 });
+          }}
+          onPointerMove={handlePointerMove}
+          onTouchStart={(e) => {
+            touchStartXRef.current = e.touches[0].clientX;
+          }}
+          onTouchEnd={(e) => {
+            if (touchStartXRef.current === null || !project.controls.touchSwipe) return;
+            const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+            if (Math.abs(dx) > 40) {
+              goTo(dx < 0 ? activeIndex + 1 : activeIndex - 1);
+            }
+            touchStartXRef.current = null;
+          }}
+        >
+          {/* Carousel Multi-Card Layout */}
+          {project.type === 'carousel' && device !== 'mobile' ? (
+            <div className="flex h-full w-full gap-4 bg-slate-900 p-4">
+              {project.slides.slice(0, 3).map((_, offset) => {
+                const slideIdx = (activeIndex + offset) % totalSlides;
+                const s = project.slides[slideIdx];
+                return (
+                  <div
+                    key={`${s.id}-${offset}`}
+                    className="h-full flex-1 overflow-hidden rounded-lg border border-slate-800"
+                  >
+                    {renderSlideFrame(s, offset === 0, `car-${activeIndex}-${offset}`)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : project.type === 'showcase' && device === 'desktop' && totalSlides > 1 ? (
+            <div className="flex h-full w-full items-center justify-center gap-4 bg-slate-950 px-6 py-4">
+              {[-1, 0, 1].map((rel) => {
+                const idx = ((activeIndex + rel) % totalSlides + totalSlides) % totalSlides;
+                const s = project.slides[idx];
+                const isCenter = rel === 0;
+                return (
+                  <button
+                    key={`${s.id}-${rel}`}
+                    type="button"
+                    onClick={() => !isCenter && goTo(idx)}
+                    aria-label={isCenter ? s.title : `Switch to ${s.title}`}
+                    className={`relative h-full overflow-hidden rounded-xl text-left transition-all duration-300 ${
+                      isCenter
+                        ? 'w-[68%] opacity-100 scale-100 ring-1 ring-white/20'
+                        : 'w-[16%] opacity-55 scale-95 hover:opacity-80 cursor-pointer'
+                    }`}
+                  >
+                    {renderSlideFrame(s, isCenter, `show-${activeIndex}-${rel}`)}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            renderSlideFrame(currentSlide, true, `single-${activeIndex}`)
+          )}
+
+          {/* Persistent Static Overlay (Mounted once; click-through empty space) */}
+          {project.staticOverlay?.enabled && project.staticOverlay.layers.length > 0 && (
+            <div
+              data-testid="live-preview-static-overlay"
+              className="pointer-events-none absolute inset-0 z-[25] overflow-hidden"
+            >
+              {project.staticOverlay.layers
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex)
+                .map((layer) => {
+                  const geo = resolveLayerForDevice(layer, device);
+                  if (geo.hidden) return null;
+
+                  const inAnim = getInAnimationName(layer.animation.inEffect);
+                  const loopAnim = getLoopAnimationName(layer.animation.loopEffect);
+
+                  const animList: string[] = [];
+                  if (inAnim !== 'none') {
+                    animList.push(
+                      `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+                    );
+                  }
+                  if (loopAnim !== 'none') {
+                    animList.push(
+                      `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
+                        layer.animation.delayMs + layer.animation.durationMs
+                      }ms infinite`
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={`static-${layer.id}`}
+                      className="pointer-events-auto absolute"
+                      style={{
+                        left: `${geo.x}%`,
+                        top: `${geo.y}%`,
+                        width: `${geo.width}%`,
+                        zIndex: 1 + layer.zIndex,
+                        animation: animList.length > 0 ? animList.join(', ') : undefined,
+                      }}
+                    >
+                      <LayerVisualContent
+                        layer={layer}
+                        resolvedFontSize={geo.fontSize}
+                        playKey={1}
+                        isInteractivePreview
+                      />
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+
+          {/* Arrows */}
+          {project.controls.arrows && totalSlides > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => goTo(activeIndex - 1)}
+                aria-label="Previous slide"
+                className="absolute left-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => goTo(activeIndex + 1)}
+                aria-label="Next slide"
+                className="absolute right-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85"
+              >
+                <ChevronRight className="h-5 w-5" />
+              </button>
+            </>
+          )}
+
+          {/* Pagination Bullets */}
+          {project.controls.bullets && totalSlides > 1 && (
+            <div
+              className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-950/50 px-3 py-1.5 backdrop-blur-xs"
+              role="tablist"
+              aria-label="Slide pagination"
+            >
+              {project.slides.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === activeIndex}
+                  aria-label={`Go to slide ${idx + 1}: ${s.title}`}
+                  onClick={() => goTo(idx)}
+                  className={`h-2.5 rounded-full transition-all ${
+                    idx === activeIndex ? 'w-7 bg-white' : 'w-2.5 bg-white/45 hover:bg-white/75'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Autoplay Progress Bar (CSS compositor-only) */}
+          {project.controls.progressBar && isPlaying && totalSlides > 1 && (
+            <div className="absolute inset-x-0 top-0 z-30 h-1 bg-white/15 overflow-hidden">
+              <div
+                key={`prog-${activeIndex}-${isHovered ? 'paused' : 'run'}`}
+                className="h-full w-full origin-left bg-blue-500"
+                style={{
+                  animation:
+                    project.controls.pauseOnHover && isHovered
+                      ? 'none'
+                      : `ss-progress-fill ${project.controls.autoplayIntervalMs || 5500}ms linear forwards`,
+                }}
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Optional Thumbnail Bar */}
+        {project.controls.thumbnails && totalSlides > 1 && (
+          <div className="mt-4 flex max-w-full items-center gap-2.5 overflow-x-auto pb-1">
+            {project.slides.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => goTo(idx)}
+                className={`flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  idx === activeIndex
+                    ? 'border-blue-500 bg-slate-800 text-white'
+                    : 'border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
+                }`}
+              >
+                <span className="tabular-nums opacity-70">{idx + 1}</span>
+                <span>{s.thumbnailLabel || s.title}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

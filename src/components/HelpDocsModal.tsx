@@ -1,0 +1,198 @@
+import React, { useState } from 'react';
+import { BookOpen, Keyboard, Package, UploadCloud, X } from 'lucide-react';
+import { APP_VERSION, WP_PLUGIN_VERSION, WP_TESTED_UP_TO } from '../types/slider';
+
+interface HelpDocsModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+type DocSection = 'quickstart' | 'shortcuts' | 'ss3' | 'wordpress';
+
+export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
+  const [section, setSection] = useState<DocSection>('quickstart');
+
+  if (!open) return null;
+
+  const nav: Array<{ id: DocSection; label: string; icon: React.ReactNode }> = [
+    { id: 'quickstart', label: 'Quick Start', icon: <BookOpen className="h-4 w-4" /> },
+    { id: 'shortcuts', label: 'Builder Shortcuts', icon: <Keyboard className="h-4 w-4" /> },
+    { id: 'ss3', label: 'Smart Slider 3 Import', icon: <UploadCloud className="h-4 w-4" /> },
+    { id: 'wordpress', label: 'WordPress Install', icon: <Package className="h-4 w-4" /> },
+  ];
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="help-docs-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+    >
+      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 id="help-docs-title" className="text-base font-bold text-slate-900">
+              ProSliders Documentation & Help
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500">
+              App v{APP_VERSION} · WordPress Plugin v{WP_PLUGIN_VERSION} · Tested with WordPress{' '}
+              {WP_TESTED_UP_TO}+
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close documentation"
+            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-1 flex-col sm:flex-row min-h-0 overflow-hidden">
+          <nav
+            aria-label="Documentation sections"
+            className="flex sm:w-52 shrink-0 gap-1 overflow-x-auto sm:flex-col border-b sm:border-b-0 sm:border-r border-slate-200 bg-slate-50 p-3"
+          >
+            {nav.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium whitespace-nowrap ${
+                  section === item.id
+                    ? 'bg-white text-blue-700 font-semibold shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex-1 overflow-y-auto p-6 text-sm text-slate-700 space-y-4 leading-relaxed">
+            {section === 'quickstart' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Building Responsive WordPress Sliders
+                </h3>
+                <p>
+                  Start from the <strong>Template Library</strong> for pre-configured Simple heroes,
+                  multi-card Carousels, Showcase perspectives, Hero Blocks, and WP_Query dynamic
+                  feeds—or create a blank project in <strong>Projects</strong>.
+                </p>
+                <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                  <li>
+                    Switch between <strong>Desktop</strong>, <strong>Tablet</strong>, and{' '}
+                    <strong>Mobile</strong> in the Editor toolbar to customize per-device layout,
+                    font sizing, and visibility without breaking desktop geometry.
+                  </li>
+                  <li>
+                    Drag layers directly on the canvas, resize widths with the right-edge handle,
+                    and adjust entrance or loop animations in the bottom{' '}
+                    <strong>Animation Timeline</strong>.
+                  </li>
+                  <li>
+                    Use the pinned <strong>Static Overlay</strong> card at the top of the Slides
+                    strip to place logos, navigation headers, or CTA buttons that stay fixed while
+                    background slides transition underneath. Empty overlay space passes clicks
+                    through automatically, and you can toggle live preview visibility while editing
+                    regular slides.
+                  </li>
+                  <li>
+                    Configure Ken Burns motion, Parallax depth, Particles, and Top/Bottom Shape
+                    Dividers under the <strong>Slide</strong> tab in the right Inspector.
+                  </li>
+                  <li>
+                    Verify playback across breakpoints in <strong>Live Preview</strong>, then export
+                    an installable WordPress plugin from <strong>WP Plugin</strong>.
+                  </li>
+                </ol>
+              </>
+            )}
+
+            {section === 'shortcuts' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Editor Keyboard & Pointer Controls
+                </h3>
+                <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 text-xs">
+                  {[
+                    ['Arrow Keys', 'Nudge selected layer in fine increments'],
+                    ['Shift + Arrow Keys', 'Nudge selected layer in larger steps'],
+                    ['Delete / Backspace', 'Remove the currently selected layer'],
+                    ['Ctrl / Cmd + Z', 'Undo last slider edit'],
+                    ['Ctrl / Cmd + Shift + Z', 'Redo undone edit'],
+                    ['Left / Right Arrows (Preview)', 'Navigate between slides in Live Preview'],
+                    ['Escape', 'Close active modal or Live Preview'],
+                  ].map(([keys, desc]) => (
+                    <div key={keys} className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                      <kbd className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
+                        {keys}
+                      </kbd>
+                      <span className="text-slate-600 text-right">{desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {section === 'ss3' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Migrating Smart Slider 3 (.ss3) Exports
+                </h3>
+                <p>
+                  Export any slider from Smart Slider 3 via{' '}
+                  <em>Slider Settings → Export as .ss3</em>, then upload the resulting{' '}
+                  <code className="font-mono text-xs">.ss3</code> archive via{' '}
+                  <strong>Import .ss3</strong> on the Projects dashboard.
+                </p>
+                <ul className="list-disc space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                  <li>
+                    Automatically unpacks ZIP archives, extracts embedded imagery as inline previews,
+                    maps Smart Slider 3 slide backgrounds, Ken Burns motion, layers, keyframe
+                    delays, and extracts Smart Slider 3 <strong>Static Overlay</strong> slides into
+                    your project&apos;s pinned Static Overlay.
+                  </li>
+                  <li>
+                    The generated WordPress plugin also registers both{' '}
+                    <code className="font-mono text-xs">[prosliders]</code> and the{' '}
+                    <code className="font-mono text-xs">[smartslider3]</code> migration shortcode
+                    alias so existing WordPress pages transition cleanly.
+                  </li>
+                </ul>
+              </>
+            )}
+
+            {section === 'wordpress' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Installing on WordPress {WP_TESTED_UP_TO}+
+                </h3>
+                <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                  <li>
+                    Open <strong>WP Plugin</strong> and click{' '}
+                    <strong>Download WordPress Plugin (.zip)</strong>.
+                  </li>
+                  <li>
+                    In your WordPress dashboard, go to{' '}
+                    <strong>Plugins → Add New → Upload Plugin</strong>, choose the downloaded{' '}
+                    <code className="font-mono text-xs">.zip</code> file, and click{' '}
+                    <strong>Activate</strong>.
+                  </li>
+                  <li>
+                    Insert any bundled slider using the <strong>ProSliders</strong> Gutenberg
+                    block or paste <code className="font-mono text-xs">[prosliders alias="..."]</code>{' '}
+                    into Elementor, Divi, Bricks, or classic pages.
+                  </li>
+                </ol>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

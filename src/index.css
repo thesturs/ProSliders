@@ -1,0 +1,203 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+/* Tabular figures helper */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Layer In / Loop / Out Keyframe Engine */
+@keyframes ss-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ss-slide-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 32px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ss-slide-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -32px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ss-slide-left {
+  from {
+    opacity: 0;
+    transform: translate3d(40px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ss-slide-right {
+  from {
+    opacity: 0;
+    transform: translate3d(-40px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ss-zoom-in {
+  from {
+    opacity: 0;
+    transform: scale3d(0.86, 0.86, 1);
+  }
+  to {
+    opacity: 1;
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes ss-reveal-clip {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0% 0 0);
+  }
+}
+
+@keyframes ss-blur-in {
+  from {
+    opacity: 0;
+    filter: blur(10px);
+    transform: scale3d(1.04, 1.04, 1);
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes ss-rotate-in {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(18deg) translate3d(0, 20px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(600px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes ss-loop-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0);
+  }
+}
+
+@keyframes ss-loop-pulse {
+  0%,
+  100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.03, 1.03, 1);
+  }
+}
+
+@keyframes ss-ken-burns-in {
+  from {
+    transform: scale3d(1, 1, 1);
+  }
+  to {
+    transform: scale3d(1.12, 1.12, 1);
+  }
+}
+
+@keyframes ss-ken-burns-out {
+  from {
+    transform: scale3d(1.12, 1.12, 1);
+  }
+  to {
+    transform: scale3d(1, 1, 1);
+  }
+}
+
+@keyframes ss-ken-burns-pan-left {
+  from {
+    transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0);
+  }
+  to {
+    transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0);
+  }
+}
+
+@keyframes ss-ken-burns-pan-right {
+  from {
+    transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0);
+  }
+  to {
+    transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0);
+  }
+}
+
+@keyframes ss-progress-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

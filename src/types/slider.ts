@@ -1,0 +1,209 @@
+export const APP_VERSION = '1.2.0';
+export const WP_PLUGIN_VERSION = '1.2.0';
+export const WP_TESTED_UP_TO = '6.7';
+export const WP_REQUIRES_PHP = '8.0';
+
+export type DeviceMode = 'desktop' | 'tablet' | 'mobile';
+
+export type SliderType = 'simple' | 'carousel' | 'showcase' | 'block';
+
+export type SlideTransitionType = 'slide' | 'fade' | 'zoom' | 'parallax-slide';
+
+export type LayerType =
+  | 'heading'
+  | 'text'
+  | 'button'
+  | 'image'
+  | 'counter'
+  | 'progress'
+  | 'shape'
+  | 'video';
+
+export type InAnimationType =
+  | 'none'
+  | 'fade'
+  | 'slideUp'
+  | 'slideDown'
+  | 'slideLeft'
+  | 'slideRight'
+  | 'zoomIn'
+  | 'revealClip'
+  | 'blurIn'
+  | 'rotateIn';
+
+export type LoopAnimationType = 'none' | 'float' | 'pulse';
+
+export type KenBurnsType = 'none' | 'zoomIn' | 'zoomOut' | 'panLeft' | 'panRight';
+
+export type ShapeDividerType = 'none' | 'wave' | 'curve' | 'tilt' | 'triangle' | 'mountains';
+
+export type ParticlePreset = 'none' | 'dust' | 'polygons' | 'bokeh';
+
+export interface LayerAnimation {
+  inEffect: InAnimationType;
+  durationMs: number;
+  delayMs: number;
+  easing: 'ease-out' | 'cubic-bezier(0.16, 1, 0.3, 1)' | 'ease-in-out' | 'linear';
+  loopEffect: LoopAnimationType;
+  loopDurationMs: number;
+}
+
+export interface DeviceLayerOverride {
+  x?: number; // percentage 0..100
+  y?: number; // percentage 0..100
+  width?: number; // percentage 5..100
+  fontSize?: number; // px
+  hidden?: boolean;
+}
+
+export interface LayerStyle {
+  fontFamily: 'display' | 'sans' | 'mono';
+  fontSize: number; // px (desktop baseline)
+  fontWeight: 400 | 500 | 600 | 700 | 800;
+  lineHeight: number;
+  letterSpacing: number; // em
+  color: string;
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  paddingX: number;
+  paddingY: number;
+  textAlign: 'left' | 'center' | 'right';
+  opacity: number; // 0..1
+  shadow: 'none' | 'soft' | 'elevated';
+}
+
+export interface SlideLayer {
+  id: string;
+  name: string;
+  type: LayerType;
+  content: string;
+  subValue?: string; // e.g. link URL for button, suffix for counter, image URL for image/video
+  numericValue?: number; // target value for counter or percentage for progress
+  positioning: 'absolute' | 'content';
+  x: number; // percentage 0..100
+  y: number; // percentage 0..100
+  width: number; // percentage 5..100
+  height?: number; // px optional for shape/image/video
+  zIndex: number;
+  locked: boolean;
+  visible: boolean;
+  style: LayerStyle;
+  animation: LayerAnimation;
+  responsive: {
+    tablet?: DeviceLayerOverride;
+    mobile?: DeviceLayerOverride;
+  };
+}
+
+export interface SlideBackground {
+  type: 'image' | 'gradient' | 'color';
+  imageUrl?: string;
+  imageAlt?: string;
+  focalX: number; // 0..100
+  focalY: number; // 0..100
+  color: string;
+  gradient: string;
+  scrimOpacity: number; // 0..0.85 dark overlay for WCAG text legibility
+  scrimDirection: 'left' | 'bottom' | 'full' | 'none';
+  kenBurns: KenBurnsType;
+  kenBurnsDurationSec: number;
+}
+
+export interface ShapeDividerConfig {
+  type: ShapeDividerType;
+  color: string;
+  height: number; // px
+  flip: boolean;
+}
+
+export interface Slide {
+  id: string;
+  title: string;
+  thumbnailLabel?: string;
+  background: SlideBackground;
+  layers: SlideLayer[];
+  topDivider: ShapeDividerConfig;
+  bottomDivider: ShapeDividerConfig;
+  particles: ParticlePreset;
+  parallaxStrength: number; // 0..30
+  durationMs?: number; // optional slide-specific autoplay override
+}
+
+export interface StaticOverlayConfig {
+  enabled: boolean;
+  title: string;
+  layers: SlideLayer[];
+  showInEditor: boolean;
+}
+
+export interface SliderControls {
+  arrows: boolean;
+  bullets: boolean;
+  thumbnails: boolean;
+  progressBar: boolean;
+  autoplay: boolean;
+  autoplayIntervalMs: number;
+  pauseOnHover: boolean;
+  loop: boolean;
+  keyboardNavigation: boolean;
+  touchSwipe: boolean;
+}
+
+export interface DynamicSourceConfig {
+  enabled: boolean;
+  sourceType: 'wp_posts' | 'woocommerce_products' | 'custom_post_type';
+  postType: string;
+  category: string;
+  orderBy: 'date_desc' | 'date_asc' | 'title_asc' | 'popularity';
+  maxSlides: number;
+  titleTemplate: string;
+  excerptTemplate: string;
+  ctaTemplate: string;
+}
+
+export interface SliderProject {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  category: string;
+  type: SliderType;
+  transition: SlideTransitionType;
+  width: number; // baseline desktop px (e.g. 1200)
+  height: number; // baseline desktop px (e.g. 600)
+  tabletHeight: number;
+  mobileHeight: number;
+  carouselSlideWidth?: number; // px for carousel/showcase
+  controls: SliderControls;
+  dynamicSource: DynamicSourceConfig;
+  slides: Slide[];
+  staticOverlay?: StaticOverlayConfig;
+  updatedAt: string;
+  sourceFormat?: 'native' | 'ss3-import' | 'template';
+}
+
+export interface SliderTemplate {
+  id: string;
+  name: string;
+  category: 'Hero' | 'E-Commerce' | 'Carousel' | 'Showcase' | 'Editorial' | 'Dynamic';
+  sliderType: SliderType;
+  summary: string;
+  slideCount: number;
+  features: string[];
+  previewImage: string;
+  project: Omit<SliderProject, 'id' | 'updatedAt'>;
+}
+
+export interface SS3ImportResult {
+  project: SliderProject;
+  warnings: string[];
+  stats: {
+    slidesImported: number;
+    layersImported: number;
+    mediaEmbedded: number;
+    staticOverlayImported?: boolean;
+    sourceType: 'ss3-zip' | 'ss3-json' | 'prosliders-json';
+  };
+}

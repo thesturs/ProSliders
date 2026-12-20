@@ -1,0 +1,6 @@
+{
+  "name": "SlideStudio Pro",
+  "description": "WordPress responsive slider plugin studio with drag-and-drop visual builder, animation timeline, Smart Slider 3 (.ss3) import/export, template library, and installable WordPress plugin packager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,342 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Check,
+  Code2,
+  Copy,
+  Download,
+  FileCode2,
+  Package,
+} from 'lucide-react';
+import type { SliderProject } from '../types/slider';
+import {
+  buildWordPressPluginZipBytes,
+  DEFAULT_WP_PLUGIN_CONFIG,
+  generateWordPressPluginFiles,
+  type WordPressPluginConfig,
+} from '../utils/wpPluginGenerator';
+
+interface WordPressPluginViewProps {
+  projects: SliderProject[];
+  onExportSS3: (project: SliderProject) => void;
+  onNotify: (message: string) => void;
+}
+
+export function WordPressPluginView({
+  projects,
+  onExportSS3,
+  onNotify,
+}: WordPressPluginViewProps) {
+  const [config, setConfig] = useState<WordPressPluginConfig>(DEFAULT_WP_PLUGIN_CONFIG);
+  const [selectedFilePath, setSelectedFilePath] = useState<string>(
+    `${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}/${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}.php`
+  );
+  const [buildingZip, setBuildingZip] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
+
+  const generatedFiles = useMemo(
+    () => generateWordPressPluginFiles(projects, config),
+    [projects, config]
+  );
+
+  const activeFile =
+    generatedFiles.find((f) => f.path === selectedFilePath) || generatedFiles[0];
+
+  const primarySlider = projects[0];
+
+  const copyText = (key: string, text: string) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedSnippet(key);
+    window.setTimeout(() => setCopiedSnippet((prev) => (prev === key ? null : prev)), 1800);
+  };
+
+  const handleDownloadPluginZip = async () => {
+    setBuildingZip(true);
+    try {
+      const zipBytes = await buildWordPressPluginZipBytes(projects, config);
+      const copy = new Uint8Array(zipBytes.byteLength);
+      copy.set(zipBytes);
+      const blob = new Blob([copy.buffer], { type: 'application/zip' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${config.pluginSlug || 'prosliders'}-v${config.version}.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify(
+        `Downloaded ${config.pluginSlug}-v${config.version}.zip with ${projects.length} bundled slider(s).`
+      );
+    } catch {
+      onNotify('Could not package the WordPress plugin ZIP. Please retry.');
+    } finally {
+      setBuildingZip(false);
+    }
+  };
+
+  const shortcodeExample = `[prosliders alias="${primarySlider?.slug || 'architectural-studio-hero'}"]`;
+  const ss3AliasExample = `[smartslider3 alias="${primarySlider?.slug || 'architectural-studio-hero'}"]`;
+  const phpTemplateExample = `<?php echo do_shortcode('[prosliders alias="${primarySlider?.slug || 'architectural-studio-hero'}"]'); ?>`;
+
+  return (
+    <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:py-10">
+      {/* Header */}
+      <section className="flex flex-col gap-5 border-b border-slate-200 pb-8 lg:flex-row lg:items-end lg:justify-between">
+        <div className="max-w-2xl">
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            WordPress Plugin Packager
+          </h1>
+          <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+            Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
+            installable WordPress {config.testedUpTo}+ plugin archive complete with Gutenberg
+            blocks, shortcodes, REST endpoints, dynamic WP_Query generation, and native PHP{' '}
+            <code className="font-mono text-xs">.ss3</code> import.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleDownloadPluginZip}
+            disabled={buildingZip}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+          >
+            <Package className="h-4 w-4" />
+            <span>
+              {buildingZip
+                ? 'Packaging Plugin...'
+                : `Download WordPress Plugin (.zip)`}
+            </span>
+          </button>
+
+          {primarySlider && (
+            <button
+              type="button"
+              onClick={() => onExportSS3(primarySlider)}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-800 hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="h-4 w-4 text-slate-600" />
+              <span>Export Active .ss3</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Configuration & Embed Snippets Grid */}
+      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+        {/* Left Column: Plugin Configuration */}
+        <section
+          aria-label="Plugin manifest configuration"
+          className="space-y-6 lg:col-span-4"
+        >
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            <h2 className="text-sm font-bold text-slate-900">Plugin Metadata</h2>
+
+            <div>
+              <label htmlFor="wp-name" className="mb-1 block text-xs font-medium text-slate-600">
+                Plugin Name
+              </label>
+              <input
+                id="wp-name"
+                type="text"
+                value={config.pluginName}
+                onChange={(e) => setConfig({ ...config, pluginName: e.target.value })}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="wp-slug" className="mb-1 block text-xs font-medium text-slate-600">
+                  Plugin Slug
+                </label>
+                <input
+                  id="wp-slug"
+                  type="text"
+                  value={config.pluginSlug}
+                  onChange={(e) => setConfig({ ...config, pluginSlug: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono text-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="wp-ver" className="mb-1 block text-xs font-medium text-slate-600">
+                  Plugin Version
+                </label>
+                <input
+                  id="wp-ver"
+                  type="text"
+                  value={config.version}
+                  onChange={(e) => setConfig({ ...config, version: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono tabular-nums text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="wp-tested" className="mb-1 block text-xs font-medium text-slate-600">
+                  WordPress Tested
+                </label>
+                <input
+                  id="wp-tested"
+                  type="text"
+                  value={config.testedUpTo}
+                  onChange={(e) => setConfig({ ...config, testedUpTo: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono tabular-nums text-slate-900"
+                />
+              </div>
+              <div>
+                <label htmlFor="wp-php" className="mb-1 block text-xs font-medium text-slate-600">
+                  Requires PHP
+                </label>
+                <input
+                  id="wp-php"
+                  type="text"
+                  value={config.requiresPhp}
+                  onChange={(e) => setConfig({ ...config, requiresPhp: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs font-mono tabular-nums text-slate-900"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2.5 border-t border-slate-100 pt-3">
+              <h3 className="text-xs font-semibold text-slate-800">Bundled Modules</h3>
+              {(
+                [
+                  ['includeGutenbergBlock', 'Gutenberg Block (prosliders/slider)'],
+                  ['includeSS3Importer', 'Native PHP Smart Slider 3 (.ss3) Importer'],
+                  ['includeDynamicGenerator', 'WP_Query & WooCommerce Dynamic Slides'],
+                  ['lazyLoadImages', 'Native Image Lazy-Loading'],
+                ] as const
+              ).map(([key, label]) => (
+                <label
+                  key={key}
+                  className="flex items-center justify-between gap-2 text-xs text-slate-700 cursor-pointer"
+                >
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={config[key]}
+                    onChange={(e) => setConfig({ ...config, [key]: e.target.checked })}
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* Embed Snippets */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3.5">
+            <h2 className="text-sm font-bold text-slate-900">WordPress Embed Reference</h2>
+
+            {[
+              { key: 'sc', label: 'Standard Shortcode', code: shortcodeExample },
+              { key: 'ss3', label: 'Smart Slider 3 Migration Alias', code: ss3AliasExample },
+              { key: 'php', label: 'Theme PHP Template Tag', code: phpTemplateExample },
+            ].map((item) => (
+              <div key={item.key} className="space-y-1">
+                <div className="flex items-center justify-between text-xs text-slate-600">
+                  <span>{item.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => copyText(item.key, item.code)}
+                    className="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-700"
+                  >
+                    {copiedSnippet === item.key ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800">
+                  {item.code}
+                </pre>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Right Column: Live Plugin Source Package Inspector */}
+        <section
+          aria-label="Generated WordPress plugin files"
+          className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-8"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+              <Code2 className="h-4 w-4 text-blue-600" />
+              <span>Generated Plugin Archive Contents</span>
+              <span className="text-slate-400">·</span>
+              <span className="tabular-nums font-normal text-slate-500">
+                {generatedFiles.length} files
+              </span>
+            </div>
+            {activeFile && (
+              <button
+                type="button"
+                onClick={() => copyText('active-file', activeFile.content)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                {copiedSnippet === 'active-file' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Copied File</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copy Source</span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-1 flex-col md:flex-row min-h-[520px]">
+            {/* File Tree */}
+            <div className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/50 p-2.5 space-y-1 overflow-y-auto">
+              {generatedFiles.map((file) => {
+                const isSelected = file.path === activeFile?.path;
+                const shortName = file.path.replace(`${config.pluginSlug}/`, '');
+                return (
+                  <button
+                    key={file.path}
+                    type="button"
+                    onClick={() => setSelectedFilePath(file.path)}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                      isSelected
+                        ? 'bg-blue-50 font-semibold text-blue-800'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                    <span className="truncate font-mono text-[11px]">{shortName}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Source Viewer */}
+            {activeFile && (
+              <div className="flex flex-1 flex-col min-w-0 bg-slate-950 text-slate-100">
+                <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs text-slate-400">
+                  <span className="font-mono truncate">{activeFile.path}</span>
+                  <span className="hidden sm:inline shrink-0 ml-4">{activeFile.description}</span>
+                </div>
+                <pre className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-slate-200 max-h-[540px]">
+                  <code>{activeFile.content}</code>
+                </pre>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+    </main>
+  );
+}
