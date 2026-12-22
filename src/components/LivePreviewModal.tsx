@@ -10,7 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import type { DeviceMode, Slide, SliderProject } from '../types/slider';
-import { resolveLayerForDevice, resolveSliderLayout } from '../utils/sliderReducer';
+import {
+  computeLayerWidthCss,
+  resolveLayerForDevice,
+  resolveSliderLayout,
+} from '../utils/sliderReducer';
 import {
   getInAnimationName,
   getKenBurnsAnimation,
@@ -32,6 +36,8 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const [isPlaying, setIsPlaying] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
   const [parallaxOffset, setParallaxOffset] = useState({ x: 0, y: 0 });
+  const [renderedStageWidth, setRenderedStageWidth] = useState<number>(1200);
+  const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -39,6 +45,22 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
     setActiveIndex(0);
     setIsPlaying(project.controls.autoplay && project.slides.length > 1);
   }, [project]);
+
+  useEffect(() => {
+    const el = stageContainerRef.current;
+    if (!el || !project) return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setRenderedStageWidth(w);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [project, device]);
 
   const totalSlides = project?.slides.length || 0;
 
@@ -92,6 +114,18 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
 
   const stageWidthStyle =
     device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
+  const baselineStageWidth =
+    device === 'mobile'
+      ? 390
+      : device === 'tablet'
+      ? 768
+      : isFullWidthDesktop
+      ? layout.contentMaxWidth
+      : project.width;
+  const effectiveContentWidth = isFullWidthDesktop
+    ? Math.min(renderedStageWidth, layout.contentMaxWidth)
+    : renderedStageWidth;
+  const fluidScale = Math.min(1, Math.max(0.68, effectiveContentWidth / baselineStageWidth));
   const stageHeightPx =
     device === 'mobile'
       ? project.mobileHeight
@@ -174,6 +208,7 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
             .map((layer) => {
               const geo = resolveLayerForDevice(layer, device);
               if (geo.hidden) return null;
+              const widthCss = computeLayerWidthCss(geo, fluidScale);
 
               const inAnim = isFocused ? getInAnimationName(layer.animation.inEffect) : 'none';
               const loopAnim = isFocused ? getLoopAnimationName(layer.animation.loopEffect) : 'none';
@@ -195,18 +230,30 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
               return (
                 <div
                   key={`${layer.id}-${keySuffix}`}
+                  data-width-mode={geo.widthMode}
                   className="absolute"
                   style={{
                     left: `${geo.x}%`,
                     top: `${geo.y}%`,
-                    width: `${geo.width}%`,
+                    ...widthCss,
                     zIndex: 15 + layer.zIndex,
                     animation: animList.length > 0 ? animList.join(', ') : undefined,
                   }}
                 >
                   <LayerVisualContent
                     layer={layer}
-                    resolvedFontSize={geo.fontSize}
+                    resolvedFontSize={Math.max(11, Math.round(geo.fontSize * fluidScale))}
+                    resolvedLineHeight={geo.lineHeight}
+                    resolvedTextAlign={geo.textAlign}
+                    resolvedPaddingX={Math.round(geo.paddingX * fluidScale)}
+                    resolvedPaddingY={Math.round(geo.paddingY * fluidScale)}
+                    resolvedHeight={
+                      geo.height !== undefined
+                        ? layer.type === 'shape' && geo.height <= 12
+                          ? geo.height
+                          : Math.max(20, Math.round(geo.height * fluidScale))
+                        : undefined
+                    }
                     playKey={isFocused ? activeIndex + 1 : 0}
                     isInteractivePreview
                   />
@@ -302,6 +349,7 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
         }`}
       >
         <div
+          ref={stageContainerRef}
           data-testid="live-preview-stage"
           data-layout-mode={layout.mode}
           className={`relative overflow-hidden bg-slate-950 shadow-2xl transition-all duration-200 ${
@@ -398,6 +446,7 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                   .map((layer) => {
                     const geo = resolveLayerForDevice(layer, device);
                     if (geo.hidden) return null;
+                    const widthCss = computeLayerWidthCss(geo, fluidScale);
 
                     const inAnim = getInAnimationName(layer.animation.inEffect);
                     const loopAnim = getLoopAnimationName(layer.animation.loopEffect);
@@ -419,18 +468,30 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                     return (
                       <div
                         key={`static-${layer.id}`}
+                        data-width-mode={geo.widthMode}
                         className="pointer-events-auto absolute"
                         style={{
                           left: `${geo.x}%`,
                           top: `${geo.y}%`,
-                          width: `${geo.width}%`,
+                          ...widthCss,
                           zIndex: 1 + layer.zIndex,
                           animation: animList.length > 0 ? animList.join(', ') : undefined,
                         }}
                       >
                         <LayerVisualContent
                           layer={layer}
-                          resolvedFontSize={geo.fontSize}
+                          resolvedFontSize={Math.max(11, Math.round(geo.fontSize * fluidScale))}
+                          resolvedLineHeight={geo.lineHeight}
+                          resolvedTextAlign={geo.textAlign}
+                          resolvedPaddingX={Math.round(geo.paddingX * fluidScale)}
+                          resolvedPaddingY={Math.round(geo.paddingY * fluidScale)}
+                          resolvedHeight={
+                            geo.height !== undefined
+                              ? layer.type === 'shape' && geo.height <= 12
+                                ? geo.height
+                                : Math.max(20, Math.round(geo.height * fluidScale))
+                              : undefined
+                          }
                           playKey={1}
                           isInteractivePreview
                         />
@@ -448,17 +509,25 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                 type="button"
                 onClick={() => goTo(activeIndex - 1)}
                 aria-label="Previous slide"
-                className="absolute left-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85"
+                className={`absolute left-3 z-30 flex items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
+                  device === 'mobile'
+                    ? 'bottom-3 h-9 w-9'
+                    : 'top-1/2 h-11 w-11 -translate-y-1/2'
+                }`}
               >
-                <ChevronLeft className="h-5 w-5" />
+                <ChevronLeft className={device === 'mobile' ? 'h-4 w-4' : 'h-5 w-5'} />
               </button>
               <button
                 type="button"
                 onClick={() => goTo(activeIndex + 1)}
                 aria-label="Next slide"
-                className="absolute right-3 top-1/2 z-30 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-slate-950/60 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85"
+                className={`absolute right-3 z-30 flex items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
+                  device === 'mobile'
+                    ? 'bottom-3 h-9 w-9'
+                    : 'top-1/2 h-11 w-11 -translate-y-1/2'
+                }`}
               >
-                <ChevronRight className="h-5 w-5" />
+                <ChevronRight className={device === 'mobile' ? 'h-4 w-4' : 'h-5 w-5'} />
               </button>
             </>
           )}

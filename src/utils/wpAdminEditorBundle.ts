@@ -110,13 +110,106 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 .ps-btn-sm {
   min-height: 30px;
   padding: 0 9px;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .ps-btn-active {
   background: #eff6ff;
   border-color: #2563eb;
   color: #1d4ed8;
+}
+
+.ps-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ps-icon-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ps-icon-btn.is-active {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.ps-icon-btn.is-danger:hover {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.ps-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ps-ico {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.ps-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f1f5f9;
+}
+
+.ps-segmented-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  width: 100%;
+}
+
+.ps-segmented-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+}
+
+.ps-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.ps-seg-btn:hover {
+  color: #0f172a;
+}
+
+.ps-seg-btn.is-active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 /* Header & Toolbars */
@@ -126,7 +219,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
+  padding: 10px 16px;
   background: #ffffff;
   border-bottom: 1px solid #e2e8f0;
 }
@@ -289,14 +382,14 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 .ps-workspace {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) 304px;
+  grid-template-columns: 256px minmax(0, 1fr) 310px;
   flex: 1;
   min-height: 0;
 }
 
 @media (max-width: 1180px) {
   .ps-workspace {
-    grid-template-columns: 220px minmax(0, 1fr) 276px;
+    grid-template-columns: 224px minmax(0, 1fr) 284px;
   }
 }
 
@@ -337,45 +430,89 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 .ps-panel-title {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
 }
 
-/* Pinned Static Overlay Card */
+/* Pinned Static Overlay Card (matches Studio checkerboard thumbnail card) */
 .ps-overlay-card {
-  border: 1px solid #c7d2fe;
-  background: #eef2ff;
-  border-radius: 8px;
-  padding: 10px;
-  margin-bottom: 10px;
-}
-
-.ps-overlay-card.is-selected {
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.16);
-}
-
-.ps-overlay-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 8px;
+  margin-bottom: 10px;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ps-overlay-card.is-empty {
+  border-style: dashed;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.ps-overlay-card.is-selected {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
+
+.ps-overlay-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ps-overlay-thumb {
+  width: 52px;
+  height: 36px;
+  border-radius: 5px;
+  border: 1px solid #c7d2fe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4f46e5;
+  flex-shrink: 0;
+  background-color: #ffffff;
+  background-image: linear-gradient(45deg, #e0e7ff 25%, transparent 25%),
+    linear-gradient(-45deg, #e0e7ff 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e0e7ff 75%),
+    linear-gradient(-45deg, transparent 75%, #e0e7ff 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+}
+
+.ps-overlay-card.is-empty .ps-overlay-thumb {
+  border-color: #cbd5e1;
+  color: #64748b;
+  background-image: linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
 }
 
 .ps-overlay-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #312e81;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0f172a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ps-overlay-sub {
   font-size: 11px;
-  color: #4338ca;
-  margin-bottom: 8px;
+  color: #64748b;
 }
 
 /* Slide Strip */
@@ -613,27 +750,76 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   cursor: not-allowed;
 }
 
+.ps-canvas-grid {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 8.333% 10%;
+}
+
+.ps-stage-caption {
+  width: 100%;
+  max-width: 1160px;
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ps-stage-caption.is-fullwidth {
+  max-width: 100%;
+}
+
+.ps-layer-badge {
+  position: absolute;
+  top: -24px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+}
+
+.ps-canvas-layer.is-overlay .ps-layer-badge {
+  background: #4f46e5;
+}
+
 .ps-resize-handle {
   position: absolute;
   top: 50%;
-  right: -6px;
+  right: -7px;
   width: 10px;
   height: 24px;
   transform: translateY(-50%);
-  border-radius: 4px;
-  background: #2563eb;
-  border: 2px solid #ffffff;
+  border-radius: 3px;
+  background: #ffffff;
+  border: 2px solid #2563eb;
   cursor: ew-resize;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
 }
 
 .ps-canvas-layer.is-overlay .ps-resize-handle {
-  background: #4f46e5;
+  border-color: #4f46e5;
 }
 
 /* Timeline */
 .ps-timeline {
   background: #ffffff;
-  border-top: 1px solid #cbd5e1;
+  border-top: 1px solid #e2e8f0;
   padding: 10px 14px;
 }
 
@@ -681,29 +867,41 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   background: #4f46e5;
 }
 
-/* Inspector */
+/* Inspector (matches Studio segmented tab bar & density) */
 .ps-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
   border-bottom: 1px solid #e2e8f0;
   background: #f8fafc;
 }
 
 .ps-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 6px;
   background: transparent;
-  padding: 10px 6px;
+  padding: 7px 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: #64748b;
+  font-weight: 500;
+  color: #475569;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.ps-tab:hover {
+  color: #0f172a;
 }
 
 .ps-tab.is-active {
-  color: #1d4ed8;
-  border-bottom-color: #2563eb;
+  color: #0f172a;
+  font-weight: 600;
   background: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .ps-inspector-body {
@@ -711,6 +909,49 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.ps-inspector-divider {
+  border-top: 1px solid #f1f5f9;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.ps-autofit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ps-autofit-btn:hover {
+  background: #dbeafe;
 }
 
 .ps-field {
@@ -725,27 +966,33 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   gap: 8px;
 }
 
+.ps-field-row-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+
 .ps-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #475569;
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
 }
 
 .ps-input,
 .ps-select,
 .ps-textarea {
   width: 100%;
-  min-height: 34px;
-  padding: 6px 9px;
-  border: 1px solid #cbd5e1;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid #e2e8f0;
   border-radius: 6px;
   background: #ffffff;
   color: #0f172a;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .ps-textarea {
-  min-height: 64px;
+  min-height: 58px;
   resize: vertical;
   font-family: inherit;
 }
@@ -760,12 +1007,12 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   cursor: pointer;
 }
 
-/* Modals & Toast */
+/* Modals & Toast (Dark Live Preview matches Studio LivePreviewModal) */
 .ps-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 100050;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(2, 6, 23, 0.88);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -774,14 +1021,39 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 .ps-modal {
   width: 100%;
-  max-width: 980px;
-  max-height: 90vh;
+  max-width: 1040px;
+  max-height: 92vh;
   background: #ffffff;
   border-radius: 12px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   box-shadow: 0 24px 48px rgba(15, 23, 42, 0.35);
+}
+
+.ps-modal.is-preview-dark {
+  background: #020617;
+  border: 1px solid #1e293b;
+  color: #f8fafc;
+}
+
+.ps-modal.is-preview-dark .ps-modal-head {
+  background: #0f172a;
+  border-bottom-color: #1e293b;
+  color: #ffffff;
+}
+
+.ps-modal.is-preview-dark .ps-segmented {
+  background: #1e293b;
+}
+
+.ps-modal.is-preview-dark .ps-seg-btn {
+  color: #cbd5e1;
+}
+
+.ps-modal.is-preview-dark .ps-seg-btn.is-active {
+  background: #ffffff;
+  color: #0f172a;
 }
 
 .ps-modal-sm {
@@ -793,7 +1065,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 14px 18px;
+  padding: 12px 18px;
   border-bottom: 1px solid #e2e8f0;
 }
 
@@ -806,8 +1078,9 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   position: relative;
   margin: 0 auto;
   width: 100%;
-  background: #0f172a;
-  border-radius: 8px;
+  background: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
   overflow: hidden;
 }
 
@@ -885,6 +1158,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     device: 'desktop', // 'desktop' | 'tablet' | 'mobile'
     inspectorTab: 'layer', // 'layer' | 'slide' | 'slider'
     isFullscreen: false,
+    showGrid: false,
+    undoStack: [],
+    redoStack: [],
     isDirty: false,
     isSaving: false,
     timelineOpen: true,
@@ -898,6 +1174,11 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     importBusy: false,
     importResult: null,
     importError: null,
+    syncModalOpen: false,
+    syncBusy: false,
+    syncError: null,
+    syncMeta: cfg.syncMeta && typeof cfg.syncMeta === 'object' ? cfg.syncMeta : null,
+    bundledCount: Number.isFinite(Number(cfg.bundledCount)) ? Number(cfg.bundledCount) : 0,
     toastMessage: '',
     toastTimer: null,
   };
@@ -972,6 +1253,60 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     return node;
   }
 
+  var SVG_ICONS = {
+    arrowLeft: ['M19 12H5', 'M12 19l-7-7 7-7'],
+    monitor: ['M3 4h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8 20h8', 'M12 16v4'],
+    tablet: ['M5 2h14a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z', 'M12 18h.01'],
+    smartphone: ['M7 2h10a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z', 'M12 18h.01'],
+    undo: ['M9 14L4 9l5-5', 'M20 20v-7a4 4 0 0 0-4-4H4'],
+    redo: ['M15 14l5-5-5-5', 'M4 20v-7a4 4 0 0 1 4-4h12'],
+    grid: ['M3 3h18v18H3z', 'M3 9h18', 'M3 15h18', 'M9 3v18', 'M15 3v18'],
+    play: ['M6 4l14 8-14 8V4z'],
+    save: ['M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z', 'M17 21v-8H7v8', 'M7 3v5h8'],
+    maximize: ['M8 3H5a2 2 0 0 0-2 2v3', 'M21 8V5a2 2 0 0 0-2-2h-3', 'M3 16v3a2 2 0 0 0 2 2h3', 'M16 21h3a2 2 0 0 0 2-2v-3'],
+    type: ['M4 7V4h16v3', 'M9 20h6', 'M12 4v16'],
+    click: ['M9 9l5 12 1.8-5.2L21 14 9 9z', 'M7.2 2.2L8 5.1', 'M5.1 8l-2.9-.8'],
+    image: ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M21 15l-5-5L5 21'],
+    hash: ['M4 9h16', 'M4 15h16', 'M10 3L8 21', 'M16 3l-2 18'],
+    chart: ['M3 3v18h18', 'M18 17V9', 'M13 17V5', 'M8 17v-3'],
+    video: ['M2 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7z', 'M17 10l5-3v10l-5-3v-4z'],
+    square: ['M4 4h16v16H4z'],
+    layers: ['M12 2L2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'],
+    eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+    eyeOff: ['M17.94 17.94A10.1 10.1 0 0 1 12 19c-6.5 0-10-7-10-7a18.4 18.4 0 0 1 5.06-5.94', 'M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19', 'M1 1l22 22'],
+    lock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 10 0v4'],
+    unlock: ['M5 11h14v10H5z', 'M7 11V7a5 5 0 0 1 9.9-1'],
+    copy: ['M9 9h13v13H9z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
+    trash: ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'],
+    plus: ['M12 5v14', 'M5 12h14'],
+    wand: ['M15 4V2', 'M15 16v-2', 'M8 9h2', 'M20 9h2', 'M17.8 11.8L19 13', 'M15 9h.01', 'M17.8 6.2L19 5', 'M3 21l9-9', 'M12.2 6.2L11 5'],
+    rotate: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5'],
+    alignLeft: ['M4 6h16', 'M4 12h10', 'M4 18h14'],
+    alignCenter: ['M4 6h16', 'M7 12h10', 'M5 18h14'],
+    alignRight: ['M4 6h16', 'M10 12h10', 'M6 18h14'],
+    sliders: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
+    sparkles: ['M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z'],
+  };
+
+  function icon(name) {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.85');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'ps-ico');
+    var paths = SVG_ICONS[name] || [];
+    paths.forEach(function (d) {
+      var p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    });
+    return svg;
+  }
+
   function showToast(msg) {
     state.toastMessage = msg;
     if (state.toastTimer) window.clearTimeout(state.toastTimer);
@@ -1033,81 +1368,168 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     frame.open();
   }
 
+  function getDefaultWidthConfig(type) {
+    if (type === 'button') return { widthMode: 'auto', width: 22, fixedWidthPx: 200, minWidthPx: 140, maxWidthPx: 320 };
+    if (type === 'heading') return { widthMode: 'range', width: 56, fixedWidthPx: 540, minWidthPx: 260, maxWidthPx: 680 };
+    if (type === 'text') return { widthMode: 'range', width: 48, fixedWidthPx: 460, minWidthPx: 240, maxWidthPx: 560 };
+    if (type === 'counter') return { widthMode: 'fixed', width: 24, fixedWidthPx: 240, minWidthPx: 180, maxWidthPx: 340 };
+    if (type === 'progress') return { widthMode: 'range', width: 38, fixedWidthPx: 360, minWidthPx: 220, maxWidthPx: 420 };
+    if (type === 'image') return { widthMode: 'range', width: 36, fixedWidthPx: 380, minWidthPx: 240, maxWidthPx: 480 };
+    if (type === 'video') return { widthMode: 'range', width: 36, fixedWidthPx: 400, minWidthPx: 240, maxWidthPx: 480 };
+    return { widthMode: 'fixed', width: 8, fixedWidthPx: 88, minWidthPx: 40, maxWidthPx: 240 };
+  }
+
+  function computeAutoResponsiveFontSize(desktopSize, layerType, device) {
+    var base = Number.isFinite(Number(desktopSize)) ? Number(desktopSize) : 16;
+    if (device === 'desktop') return Math.round(clamp(base, 10, 120));
+    if (device === 'tablet') {
+      var tRatio = base >= 34 ? 0.82 : base >= 22 ? 0.88 : 0.94;
+      var tMin = layerType === 'heading' ? 20 : layerType === 'counter' ? 20 : layerType === 'button' ? 13 : 12;
+      return Math.round(clamp(Math.max(tMin, base * tRatio), 11, 96));
+    }
+    var mRatio = base >= 40 ? 0.6 : base >= 28 ? 0.68 : base >= 20 ? 0.78 : 0.88;
+    var mMin = layerType === 'heading' ? 20 : layerType === 'counter' ? 18 : layerType === 'button' ? 13 : 12;
+    var mMax = layerType === 'heading' ? 34 : layerType === 'counter' ? 30 : 28;
+    return Math.round(clamp(Math.min(mMax, Math.max(mMin, base * mRatio)), 11, 72));
+  }
+
+  function computeAutoResponsivePadding(desktopPx, axis, layerType, device) {
+    var base = Number.isFinite(Number(desktopPx)) ? Math.max(0, Number(desktopPx)) : 0;
+    if (device === 'desktop' || base === 0) return Math.round(base);
+    var scaled = Math.round(base * (device === 'tablet' ? 0.9 : 0.78));
+    if (layerType === 'button') {
+      if (axis === 'y' && base >= 10) return Math.max(10, scaled);
+      if (axis === 'x' && base >= 14) return Math.max(14, scaled);
+    }
+    return Math.max(0, scaled);
+  }
+
+  function computeAutoResponsiveHeight(desktopHeight, layerType, device) {
+    if (desktopHeight === undefined || desktopHeight === null || !Number.isFinite(Number(desktopHeight))) return undefined;
+    var h = Number(desktopHeight);
+    if (device === 'desktop') return Math.round(h);
+    if (layerType === 'shape') {
+      if (h <= 12) return Math.round(h);
+      return Math.max(8, Math.round(h * (device === 'tablet' ? 0.86 : 0.74)));
+    }
+    if (layerType === 'image' || layerType === 'video') {
+      return Math.max(device === 'tablet' ? 140 : 120, Math.round(h * (device === 'tablet' ? 0.84 : 0.68)));
+    }
+    return Math.round(h);
+  }
+
+  function normalizeWidthMode(raw, fallback) {
+    if (raw === 'auto' || raw === 'fixed' || raw === 'percent' || raw === 'range') return raw;
+    return fallback || 'percent';
+  }
+
   function createDefaultLayer(type, index) {
+    var wDef = getDefaultWidthConfig(type);
     var base = {
       id: uid('lyr'),
       name: type.charAt(0).toUpperCase() + type.slice(1) + ' ' + (index + 1),
       type: type,
       content: 'New Layer',
       subValue: '',
-      numericValue: type === 'counter' ? 98 : type === 'progress' ? 78 : undefined,
+      numericValue: type === 'counter' ? 240 : type === 'progress' ? 98 : undefined,
       positioning: 'absolute',
-      x: 10,
-      y: clamp(18 + index * 12, 8, 76),
-      width: 44,
+      x: 7,
+      y: clamp(22 + index * 16, 8, 76),
+      widthMode: wDef.widthMode,
+      width: wDef.width,
+      fixedWidthPx: wDef.fixedWidthPx,
+      minWidthPx: wDef.minWidthPx,
+      maxWidthPx: wDef.maxWidthPx,
       zIndex: index + 2,
       locked: false,
       visible: true,
       style: {
-        fontFamily: type === 'heading' ? 'display' : 'sans',
-        fontSize: type === 'heading' ? 40 : type === 'text' ? 16 : 14,
-        fontWeight: type === 'heading' ? 700 : type === 'button' ? 600 : 500,
-        lineHeight: 1.25,
-        letterSpacing: 0,
-        color: '#ffffff',
-        backgroundColor: type === 'button' ? '#2563eb' : type === 'shape' ? 'rgba(37,99,235,0.45)' : 'transparent',
-        borderColor: 'transparent',
-        borderWidth: 0,
-        borderRadius: type === 'button' ? 8 : 6,
-        paddingX: type === 'button' ? 18 : 6,
-        paddingY: type === 'button' ? 10 : 4,
+        fontFamily: type === 'heading' || type === 'button' ? 'display' : type === 'counter' ? 'mono' : 'sans',
+        fontSize: type === 'heading' ? 42 : type === 'counter' ? 34 : type === 'text' ? 16 : 14,
+        fontWeight: type === 'heading' || type === 'counter' ? 700 : type === 'button' || type === 'progress' ? 600 : 400,
+        lineHeight: type === 'text' ? 1.6 : 1.15,
+        letterSpacing: type === 'heading' ? -0.02 : 0,
+        color: type === 'text' ? '#e2e8f0' : '#ffffff',
+        backgroundColor: type === 'button' ? '#2563eb' : type === 'counter' ? 'rgba(15, 23, 42, 0.72)' : type === 'shape' ? '#3b82f6' : 'transparent',
+        borderColor: type === 'counter' || type === 'image' || type === 'video' ? 'rgba(255,255,255,0.2)' : 'transparent',
+        borderWidth: type === 'counter' || type === 'image' || type === 'video' ? 1 : 0,
+        borderRadius: type === 'button' ? 8 : type === 'counter' || type === 'image' ? 10 : type === 'shape' ? 2 : 6,
+        paddingX: type === 'button' ? 22 : type === 'counter' ? 18 : 0,
+        paddingY: type === 'button' ? 12 : type === 'counter' ? 14 : 0,
         textAlign: type === 'button' ? 'center' : 'left',
         opacity: 1,
-        shadow: 'none',
+        shadow: type === 'button' ? 'soft' : type === 'image' || type === 'video' ? 'elevated' : 'none',
       },
       animation: {
-        inEffect: 'slideUp',
-        durationMs: 650,
-        delayMs: index * 140,
-        easing: 'ease-out',
+        inEffect: type === 'text' ? 'fade' : type === 'button' ? 'zoomIn' : 'slideUp',
+        durationMs: 700,
+        delayMs: Math.min(index * 180, 1200),
+        easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
         loopEffect: 'none',
-        loopDurationMs: 2800,
+        loopDurationMs: 2400,
       },
-      responsive: {
-        tablet: { fontSize: type === 'heading' ? 32 : undefined },
-        mobile: { fontSize: type === 'heading' ? 24 : undefined, width: 82, x: 9 },
-      },
+      responsive: {},
     };
 
     if (type === 'heading') {
-      base.content = 'Responsive Slider Headline';
-      base.width = 58;
+      base.content = 'Crafted for Modern WordPress Sites';
+      base.y = 24;
+      base.responsive = {
+        tablet: { fontSize: 34, widthMode: 'range', width: 68, minWidthPx: 240, maxWidthPx: 540 },
+        mobile: { fontSize: 26, widthMode: 'range', width: 84, minWidthPx: 220, maxWidthPx: 340, x: 8, y: 18 },
+      };
     } else if (type === 'text') {
-      base.content = 'Drag anywhere on the canvas or switch breakpoints to adjust mobile typography.';
-      base.width = 52;
+      base.content = 'Responsive multi-layer slides with keyframe motion, Ken Burns backdrops, and clean shortcode embedding.';
+      base.y = 48;
+      base.responsive = {
+        tablet: { fontSize: 15, widthMode: 'range', width: 62, minWidthPx: 220, maxWidthPx: 480 },
+        mobile: { fontSize: 14, widthMode: 'range', width: 84, minWidthPx: 220, maxWidthPx: 340, x: 8, y: 44 },
+      };
     } else if (type === 'button') {
-      base.content = 'Explore More';
+      base.content = 'Explore Collection';
       base.subValue = '#explore';
-      base.width = 24;
+      base.y = 68;
+      base.responsive = {
+        tablet: { widthMode: 'auto', minWidthPx: 140, maxWidthPx: 300 },
+        mobile: { widthMode: 'auto', minWidthPx: 140, maxWidthPx: 280, x: 8, y: 72 },
+      };
     } else if (type === 'image') {
-      base.content = 'Image Layer';
-      base.width = 30;
-      base.height = 160;
+      base.content = 'Featured inset visual';
+      base.x = 58;
+      base.y = 20;
+      base.height = 240;
+      base.responsive = { tablet: { height: 200 }, mobile: { hidden: true, height: 160 } };
     } else if (type === 'counter') {
-      base.content = 'Client Satisfaction';
-      base.subValue = '%';
-      base.width = 28;
+      base.content = 'Active Installations';
+      base.subValue = '+';
+      base.x = 68;
+      base.y = 66;
+      base.responsive = {
+        tablet: { widthMode: 'fixed', fixedWidthPx: 220, fontSize: 30 },
+        mobile: { x: 8, y: 74, widthMode: 'fixed', fixedWidthPx: 210, fontSize: 24 },
+      };
     } else if (type === 'progress') {
-      base.content = 'Performance Score';
-      base.width = 36;
+      base.content = 'Core Web Vitals Score';
+      base.y = 78;
+      base.responsive = {
+        mobile: { widthMode: 'range', width: 84, minWidthPx: 200, maxWidthPx: 340, x: 8 },
+      };
     } else if (type === 'video') {
-      base.content = 'Featured Video';
-      base.width = 36;
-      base.height = 180;
+      base.content = 'Product Walkthrough (01:45)';
+      base.x = 56;
+      base.y = 22;
+      base.height = 220;
+      base.responsive = {
+        tablet: { height: 190 },
+        mobile: { x: 8, y: 58, widthMode: 'range', width: 84, minWidthPx: 220, maxWidthPx: 340, height: 150 },
+      };
     } else if (type === 'shape') {
       base.content = '';
-      base.width = 28;
-      base.height = 96;
+      base.y = 20;
+      base.height = 4;
+      base.responsive = {
+        mobile: { x: 8, y: 14, widthMode: 'fixed', fixedWidthPx: 64 },
+      };
     }
     return base;
   }
@@ -1124,8 +1546,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       transition: 'slide',
       width: 1200,
       height: 580,
-      tabletHeight: 480,
-      mobileHeight: 420,
+      tabletHeight: 500,
+      mobileHeight: 460,
       layout: {
         mode: 'boxed',
         contentWidthMode: 'theme',
@@ -1189,31 +1611,248 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
 
   function resolveLayerBox(layer, device) {
     var ov = (device !== 'desktop' && layer.responsive && layer.responsive[device]) || {};
+    var typeDef = getDefaultWidthConfig(layer.type);
+    var desktopMode = normalizeWidthMode(layer.widthMode, 'percent');
+    var widthMode = normalizeWidthMode(ov.widthMode, desktopMode);
+    var width = clamp(ov.width !== undefined ? ov.width : layer.width, 5, 100);
+    var fixedWidthPx = Math.round(clamp(ov.fixedWidthPx !== undefined ? ov.fixedWidthPx : (layer.fixedWidthPx !== undefined ? layer.fixedWidthPx : typeDef.fixedWidthPx), 40, 1600));
+    var minWidthPx = Math.round(clamp(ov.minWidthPx !== undefined ? ov.minWidthPx : (layer.minWidthPx !== undefined ? layer.minWidthPx : typeDef.minWidthPx), 40, 1400));
+    var rawMax = ov.maxWidthPx !== undefined ? ov.maxWidthPx : (layer.maxWidthPx !== undefined ? layer.maxWidthPx : typeDef.maxWidthPx);
+    var maxWidthPx = Math.max(minWidthPx, Math.round(clamp(rawMax, 60, 1600)));
+
+    var baseFont = (layer.style && layer.style.fontSize) || 16;
+    var hasManualFont = device !== 'desktop' && ov.fontSize !== undefined;
+    var fontSize = device === 'desktop'
+      ? Math.round(clamp(baseFont, 10, 120))
+      : hasManualFont
+      ? Math.round(clamp(ov.fontSize, 10, 120))
+      : computeAutoResponsiveFontSize(baseFont, layer.type, device);
+
+    var lineHeight = ov.lineHeight !== undefined ? clamp(ov.lineHeight, 0.9, 2.2) : ((layer.style && layer.style.lineHeight) || 1.25);
+    var textAlign = (ov.textAlign === 'left' || ov.textAlign === 'center' || ov.textAlign === 'right')
+      ? ov.textAlign
+      : ((layer.style && layer.style.textAlign) || 'left');
+    var paddingX = ov.paddingX !== undefined
+      ? Math.round(clamp(ov.paddingX, 0, 96))
+      : computeAutoResponsivePadding((layer.style && layer.style.paddingX) || 0, 'x', layer.type, device);
+    var paddingY = ov.paddingY !== undefined
+      ? Math.round(clamp(ov.paddingY, 0, 64))
+      : computeAutoResponsivePadding((layer.style && layer.style.paddingY) || 0, 'y', layer.type, device);
+    var height = ov.height !== undefined
+      ? Math.round(clamp(ov.height, 2, 900))
+      : computeAutoResponsiveHeight(layer.height, layer.type, device);
+
+    var hasOverrides = device !== 'desktop' && Object.keys(ov).some(function (k) { return ov[k] !== undefined; });
+
     return {
-      x: ov.x !== undefined ? ov.x : layer.x,
-      y: ov.y !== undefined ? ov.y : layer.y,
-      width: ov.width !== undefined ? ov.width : layer.width,
-      fontSize: ov.fontSize !== undefined ? ov.fontSize : (layer.style && layer.style.fontSize) || 16,
+      x: clamp(ov.x !== undefined ? ov.x : layer.x, 0, 95),
+      y: clamp(ov.y !== undefined ? ov.y : layer.y, 0, 92),
+      widthMode: widthMode,
+      width: width,
+      fixedWidthPx: fixedWidthPx,
+      minWidthPx: minWidthPx,
+      maxWidthPx: maxWidthPx,
+      height: height,
+      fontSize: fontSize,
+      isAutoFontSize: device !== 'desktop' && !hasManualFont,
+      lineHeight: lineHeight,
+      textAlign: textAlign,
+      paddingX: paddingX,
+      paddingY: paddingY,
       hidden: Boolean(ov.hidden),
+      hasOverrides: hasOverrides,
     };
   }
 
+  function computeLayerWidthStyle(box, scaleRatio) {
+    var ratio = Number.isFinite(scaleRatio) ? clamp(scaleRatio, 0.35, 1.5) : 1;
+    var safeLeft = Math.round(clamp(box.x, 0, 92) * 10) / 10;
+    var avail = safeLeft > 0 ? 'calc(100% - ' + safeLeft + '%)' : '100%';
+    if (box.widthMode === 'auto') {
+      var aMin = Math.round(box.minWidthPx * ratio);
+      var aMax = Math.max(aMin, Math.round(box.maxWidthPx * ratio));
+      return {
+        width: 'fit-content',
+        minWidth: box.minWidthPx > 0 ? 'min(' + avail + ', ' + aMin + 'px)' : '',
+        maxWidth: box.maxWidthPx > 0 ? 'min(' + avail + ', ' + aMax + 'px)' : avail,
+        boxSizing: 'border-box',
+      };
+    }
+    if (box.widthMode === 'fixed') {
+      var fPx = Math.max(24, Math.round(box.fixedWidthPx * ratio));
+      return {
+        width: 'min(' + avail + ', ' + fPx + 'px)',
+        minWidth: '',
+        maxWidth: avail,
+        boxSizing: 'border-box',
+      };
+    }
+    if (box.widthMode === 'range') {
+      var rMin = Math.max(24, Math.round(box.minWidthPx * ratio));
+      var rMax = Math.max(rMin, Math.round(box.maxWidthPx * ratio));
+      var rPct = Math.round(clamp(box.width, 5, 100) * 10) / 10;
+      return {
+        width: 'clamp(' + rMin + 'px, ' + rPct + '%, ' + rMax + 'px)',
+        minWidth: '',
+        maxWidth: avail,
+        boxSizing: 'border-box',
+      };
+    }
+    var pPct = Math.round(clamp(box.width, 5, 100) * 10) / 10;
+    return {
+      width: 'min(' + avail + ', ' + pPct + '%)',
+      minWidth: '',
+      maxWidth: avail,
+      boxSizing: 'border-box',
+    };
+  }
+
+  function formatWidthLabel(box) {
+    if (box.widthMode === 'auto') return 'Auto';
+    if (box.widthMode === 'fixed') return Math.round(box.fixedWidthPx) + 'px';
+    if (box.widthMode === 'range') return Math.round(box.minWidthPx) + '–' + Math.round(box.maxWidthPx) + 'px';
+    return Math.round(box.width) + '%';
+  }
+
   function updateLayerBox(layer, device, patch) {
+    var cur = resolveLayerBox(layer, device);
+    var nextMin = patch.minWidthPx !== undefined ? Math.round(clamp(patch.minWidthPx, 40, 1400)) : cur.minWidthPx;
+    var nextMax = patch.maxWidthPx !== undefined ? Math.round(clamp(patch.maxWidthPx, 60, 1600)) : cur.maxWidthPx;
+    if (patch.minWidthPx !== undefined && nextMin > nextMax) nextMax = Math.min(1600, nextMin);
+    if (patch.maxWidthPx !== undefined && nextMax < nextMin) nextMin = Math.max(40, nextMax);
+
     if (device === 'desktop') {
       if (patch.x !== undefined) layer.x = clamp(patch.x, 0, 95);
-      if (patch.y !== undefined) layer.y = clamp(patch.y, 0, 95);
-      if (patch.width !== undefined) layer.width = clamp(patch.width, 8, 100);
-      if (patch.fontSize !== undefined) layer.style.fontSize = clamp(patch.fontSize, 10, 96);
+      if (patch.y !== undefined) layer.y = clamp(patch.y, 0, 92);
+      if (patch.widthMode !== undefined) {
+        layer.widthMode = normalizeWidthMode(patch.widthMode, 'percent');
+        if (layer.fixedWidthPx === undefined) layer.fixedWidthPx = cur.fixedWidthPx;
+        if (layer.minWidthPx === undefined) layer.minWidthPx = nextMin;
+        if (layer.maxWidthPx === undefined) layer.maxWidthPx = nextMax;
+      }
+      if (patch.width !== undefined) layer.width = clamp(patch.width, 5, 100);
+      if (patch.fixedWidthPx !== undefined) layer.fixedWidthPx = Math.round(clamp(patch.fixedWidthPx, 40, 1600));
+      if (patch.minWidthPx !== undefined || patch.maxWidthPx !== undefined) {
+        layer.minWidthPx = nextMin;
+        layer.maxWidthPx = nextMax;
+      }
+      if (patch.height !== undefined) layer.height = Math.round(clamp(patch.height, 2, 900));
+      if (patch.fontSize !== undefined) layer.style.fontSize = Math.round(clamp(patch.fontSize, 10, 120));
+      if (patch.lineHeight !== undefined) layer.style.lineHeight = clamp(patch.lineHeight, 0.9, 2.2);
+      if (patch.textAlign !== undefined) layer.style.textAlign = patch.textAlign;
+      if (patch.paddingX !== undefined) layer.style.paddingX = Math.round(clamp(patch.paddingX, 0, 96));
+      if (patch.paddingY !== undefined) layer.style.paddingY = Math.round(clamp(patch.paddingY, 0, 64));
+      if (patch.hidden !== undefined) layer.visible = !patch.hidden;
     } else {
       layer.responsive = layer.responsive || {};
       layer.responsive[device] = layer.responsive[device] || {};
       var target = layer.responsive[device];
       if (patch.x !== undefined) target.x = clamp(patch.x, 0, 95);
-      if (patch.y !== undefined) target.y = clamp(patch.y, 0, 95);
-      if (patch.width !== undefined) target.width = clamp(patch.width, 8, 100);
-      if (patch.fontSize !== undefined) target.fontSize = clamp(patch.fontSize, 10, 96);
+      if (patch.y !== undefined) target.y = clamp(patch.y, 0, 92);
+      if (patch.widthMode !== undefined) {
+        target.widthMode = normalizeWidthMode(patch.widthMode, cur.widthMode);
+        if (target.widthMode === 'fixed' && target.fixedWidthPx === undefined) target.fixedWidthPx = cur.fixedWidthPx;
+        if ((target.widthMode === 'range' || target.widthMode === 'auto') && target.minWidthPx === undefined) {
+          target.minWidthPx = nextMin;
+          target.maxWidthPx = nextMax;
+        }
+      }
+      if (patch.width !== undefined) target.width = clamp(patch.width, 5, 100);
+      if (patch.fixedWidthPx !== undefined) target.fixedWidthPx = Math.round(clamp(patch.fixedWidthPx, 40, 1600));
+      if (patch.minWidthPx !== undefined || patch.maxWidthPx !== undefined) {
+        target.minWidthPx = nextMin;
+        target.maxWidthPx = nextMax;
+      }
+      if (patch.height !== undefined) target.height = Math.round(clamp(patch.height, 2, 900));
+      if (patch.fontSize !== undefined) target.fontSize = Math.round(clamp(patch.fontSize, 10, 120));
+      if (patch.lineHeight !== undefined) target.lineHeight = clamp(patch.lineHeight, 0.9, 2.2);
+      if (patch.textAlign !== undefined) target.textAlign = patch.textAlign;
+      if (patch.paddingX !== undefined) target.paddingX = Math.round(clamp(patch.paddingX, 0, 96));
+      if (patch.paddingY !== undefined) target.paddingY = Math.round(clamp(patch.paddingY, 0, 64));
       if (patch.hidden !== undefined) target.hidden = Boolean(patch.hidden);
     }
+  }
+
+  function autoFitLayersForDevice(list, device) {
+    if (device === 'desktop' || !Array.isArray(list)) return;
+    var isMob = device === 'mobile';
+    var ordered = list.slice().sort(function (a, b) { return (a.y || 0) - (b.y || 0) || (a.zIndex || 0) - (b.zIndex || 0); });
+    var cursorY = isMob ? 12 : 16;
+    ordered.forEach(function (l) {
+      var curOv = (l.responsive && l.responsive[device]) || {};
+      if (!l.visible || curOv.hidden) return;
+      l.responsive = l.responsive || {};
+      var nextOv = Object.assign({}, curOv, {
+        x: isMob ? 7 : Math.min(l.x || 7, 10),
+        y: Math.min(84, Math.round(cursorY)),
+        fontSize: computeAutoResponsiveFontSize((l.style && l.style.fontSize) || 16, l.type, device),
+        paddingX: computeAutoResponsivePadding((l.style && l.style.paddingX) || 0, 'x', l.type, device),
+        paddingY: computeAutoResponsivePadding((l.style && l.style.paddingY) || 0, 'y', l.type, device),
+      });
+      if (l.type === 'button') {
+        nextOv.widthMode = 'auto';
+        nextOv.minWidthPx = 140;
+        nextOv.maxWidthPx = isMob ? 280 : 320;
+        cursorY += isMob ? 15 : 13;
+      } else if (l.type === 'heading') {
+        nextOv.widthMode = 'range';
+        nextOv.width = isMob ? 86 : 74;
+        nextOv.minWidthPx = isMob ? 220 : 260;
+        nextOv.maxWidthPx = isMob ? 340 : 560;
+        cursorY += isMob ? 22 : 19;
+      } else if (l.type === 'text') {
+        nextOv.widthMode = 'range';
+        nextOv.width = isMob ? 86 : 68;
+        nextOv.minWidthPx = isMob ? 220 : 240;
+        nextOv.maxWidthPx = isMob ? 340 : 500;
+        cursorY += isMob ? 20 : 17;
+      } else if (l.type === 'shape') {
+        nextOv.widthMode = 'fixed';
+        nextOv.fixedWidthPx = isMob ? 64 : 80;
+        cursorY += 7;
+      } else if (l.type === 'counter') {
+        nextOv.widthMode = 'fixed';
+        nextOv.fixedWidthPx = isMob ? 200 : 220;
+        cursorY += isMob ? 18 : 16;
+      } else if (l.type === 'progress') {
+        nextOv.widthMode = 'range';
+        nextOv.width = isMob ? 86 : 64;
+        nextOv.minWidthPx = isMob ? 200 : 240;
+        nextOv.maxWidthPx = isMob ? 340 : 440;
+        cursorY += 14;
+      } else {
+        nextOv.widthMode = 'range';
+        nextOv.width = isMob ? 86 : 48;
+        nextOv.minWidthPx = isMob ? 220 : 240;
+        nextOv.maxWidthPx = isMob ? 340 : 420;
+        nextOv.height = computeAutoResponsiveHeight(l.height, l.type, device);
+        cursorY += 24;
+      }
+      l.responsive[device] = nextOv;
+    });
+  }
+
+  function pushUndoSnapshot() {
+    if (!state.activeProject) return;
+    state.undoStack.push(deepClone(state.activeProject));
+    if (state.undoStack.length > 24) state.undoStack.shift();
+    state.redoStack = [];
+  }
+
+  function handleUndo() {
+    if (!state.undoStack.length || !state.activeProject) return;
+    state.redoStack.push(deepClone(state.activeProject));
+    state.activeProject = state.undoStack.pop();
+    state.isDirty = true;
+    render();
+  }
+
+  function handleRedo() {
+    if (!state.redoStack.length || !state.activeProject) return;
+    state.undoStack.push(deepClone(state.activeProject));
+    state.activeProject = state.redoStack.pop();
+    state.isDirty = true;
+    render();
   }
 
   function getActiveLayersList() {
@@ -1249,6 +1888,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       (state.activeProject.slides[0] && state.activeProject.slides[0].layers[0] && state.activeProject.slides[0].layers[0].id) || null;
     state.device = 'desktop';
     state.inspectorTab = 'layer';
+    state.undoStack = [];
+    state.redoStack = [];
     state.isDirty = false;
     render();
   }
@@ -1333,6 +1974,42 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       });
   }
 
+  function handleSyncBundled(mode) {
+    if (state.syncBusy) return;
+    state.syncBusy = true;
+    state.syncError = null;
+    render();
+    apiRequest('sync-bundled', {
+      method: 'POST',
+      body: JSON.stringify({ mode: mode === 'replace' ? 'replace' : 'merge' }),
+    })
+      .then(function (res) {
+        if (res && Array.isArray(res.sliders)) {
+          state.sliders = res.sliders;
+        }
+        if (res && res.syncMeta) {
+          state.syncMeta = res.syncMeta;
+          if (Number.isFinite(Number(res.syncMeta.bundledCount))) {
+            state.bundledCount = Number(res.syncMeta.bundledCount);
+          }
+        }
+        state.syncModalOpen = false;
+        var count = (res && res.syncMeta && res.syncMeta.totalCount) || state.sliders.length;
+        showToast(
+          mode === 'replace'
+            ? 'Replaced WordPress sliders with ' + count + ' Studio bundle slider(s).'
+            : 'Merged updates from Studio bundle (' + count + ' total slider(s)).'
+        );
+      })
+      .catch(function (err) {
+        state.syncError = err.message || 'Could not sync sliders from the plugin Studio bundle.';
+      })
+      .finally(function () {
+        state.syncBusy = false;
+        render();
+      });
+  }
+
   function applySlideBackgroundStyle(node, bg) {
     if (!bg) {
       node.style.background = '#0f172a';
@@ -1350,31 +2027,58 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     }
   }
 
-  function buildLayerContentNode(layer, fontSize, isPreview) {
+  function buildLayerContentNode(layer, box, scaleRatio, isPreview) {
+    var ratio = Number.isFinite(scaleRatio) ? clamp(scaleRatio, 0.45, 1.2) : 1;
+    var fontSize = Math.max(11, Math.round(box.fontSize * ratio));
+    var padX = Math.round(box.paddingX * ratio);
+    var padY = Math.round(box.paddingY * ratio);
+    var resolvedH = box.height !== undefined
+      ? (layer.type === 'shape' && box.height <= 12 ? box.height : Math.max(20, Math.round(box.height * ratio)))
+      : undefined;
+    var fam = (layer.style && layer.style.fontFamily) || 'sans';
+    var fontStack = fam === 'mono'
+      ? 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
+      : fam === 'display'
+      ? '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+      : 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
     var wrap = el('div', {
       style: {
+        fontFamily: fontStack,
         color: (layer.style && layer.style.color) || '#ffffff',
         fontSize: fontSize + 'px',
         fontWeight: String((layer.style && layer.style.fontWeight) || 500),
-        lineHeight: String((layer.style && layer.style.lineHeight) || 1.25),
-        textAlign: (layer.style && layer.style.textAlign) || 'left',
+        lineHeight: String(box.lineHeight || 1.25),
+        letterSpacing: ((layer.style && layer.style.letterSpacing) || 0) + 'em',
+        textAlign: box.textAlign || 'left',
         opacity: String(layer.style && layer.style.opacity !== undefined ? layer.style.opacity : 1),
         backgroundColor:
           layer.style && layer.style.backgroundColor && layer.style.backgroundColor !== 'transparent'
             ? layer.style.backgroundColor
             : 'transparent',
+        borderColor: (layer.style && layer.style.borderColor) || 'transparent',
+        borderWidth: (layer.style && layer.style.borderWidth > 0) ? layer.style.borderWidth + 'px' : '0px',
+        borderStyle: (layer.style && layer.style.borderWidth > 0) ? 'solid' : 'none',
         borderRadius: ((layer.style && layer.style.borderRadius) || 0) + 'px',
-        padding: ((layer.style && layer.style.paddingY) || 0) + 'px ' + ((layer.style && layer.style.paddingX) || 0) + 'px',
+        padding: padY + 'px ' + padX + 'px',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
+        overflowWrap: 'break-word',
       },
     });
 
     if (layer.type === 'button') {
+      wrap.style.display = 'inline-flex';
+      wrap.style.alignItems = 'center';
+      wrap.style.justifyContent = box.textAlign === 'left' ? 'flex-start' : box.textAlign === 'right' ? 'flex-end' : 'center';
+      wrap.style.width = '100%';
+      wrap.style.minHeight = '40px';
       var safeHref = sanitizeSafeUrl(layer.subValue || '#', false) || '#';
       if (isPreview) {
         var link = el('a', {
           href: safeHref,
           text: layer.content || 'Button',
-          style: { color: 'inherit', textDecoration: 'none', display: 'block' },
+          style: { color: 'inherit', textDecoration: 'none', display: 'inline-block', maxWidth: '100%' },
         });
         wrap.appendChild(link);
       } else {
@@ -1387,7 +2091,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
           el('img', {
             src: safeSrc,
             alt: layer.content || 'Layer image',
-            style: { width: '100%', height: (layer.height || 140) + 'px', objectFit: 'cover', display: 'block', borderRadius: ((layer.style && layer.style.borderRadius) || 4) + 'px' },
+            style: { width: '100%', height: (resolvedH || 160) + 'px', objectFit: 'cover', display: 'block', borderRadius: ((layer.style && layer.style.borderRadius) || 4) + 'px' },
           })
         );
       } else {
@@ -1401,36 +2105,37 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         el('div', {
           className: 'ps-num',
           text: String(layer.numericValue || 0) + (layer.subValue || ''),
-          style: { fontSize: Math.round(fontSize * 1.6) + 'px', fontWeight: '800', lineHeight: '1.1' },
+          style: { fontSize: Math.round(fontSize * 1.1) + 'px', fontWeight: '700', lineHeight: '1.05' },
         })
       );
-      wrap.appendChild(el('div', { text: layer.content || 'Metric', style: { fontSize: '12px', opacity: '0.85' } }));
+      wrap.appendChild(el('div', { text: layer.content || 'Metric', style: { fontSize: Math.max(11, Math.round(fontSize * 0.38)) + 'px', opacity: '0.82', marginTop: '4px' } }));
     } else if (layer.type === 'progress') {
       var pct = clamp(layer.numericValue || 70, 0, 100);
       wrap.appendChild(
         el('div', {
-          style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' },
+          style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: Math.max(12, fontSize) + 'px', marginBottom: '5px' },
         }, [
-          el('span', { text: layer.content || 'Progress' }),
+          el('span', { text: layer.content || 'Progress', style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }),
           el('span', { className: 'ps-num', text: pct + '%' }),
         ])
       );
       wrap.appendChild(
         el('div', {
-          style: { height: '8px', borderRadius: '999px', background: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
+          style: { height: '9px', borderRadius: '999px', background: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
         }, [
-          el('div', { style: { width: pct + '%', height: '100%', background: '#3b82f6' } }),
+          el('div', { style: { width: pct + '%', height: '100%', background: (layer.style && layer.style.backgroundColor && layer.style.backgroundColor !== 'transparent') ? layer.style.backgroundColor : '#2563eb' } }),
         ])
       );
     } else if (layer.type === 'shape') {
-      wrap.style.minHeight = (layer.height || 80) + 'px';
+      wrap.style.height = (resolvedH || 6) + 'px';
+      wrap.style.padding = '0';
     } else if (layer.type === 'video') {
-      wrap.style.minHeight = (layer.height || 150) + 'px';
+      wrap.style.height = (resolvedH || 160) + 'px';
       wrap.style.display = 'flex';
       wrap.style.alignItems = 'center';
       wrap.style.justifyContent = 'center';
-      wrap.style.backgroundColor = 'rgba(15,23,42,0.72)';
-      wrap.style.border = '1px solid rgba(255,255,255,0.25)';
+      wrap.style.backgroundColor = 'rgba(15,23,42,0.82)';
+      wrap.style.border = '1px solid rgba(255,255,255,0.22)';
       wrap.textContent = '▶ ' + (layer.content || 'Video Layer');
     } else {
       wrap.textContent = layer.content || '';
@@ -1445,12 +2150,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       return (s.name || '').toLowerCase().indexOf(q) >= 0 || (s.slug || '').toLowerCase().indexOf(q) >= 0;
     });
 
+    var versionMeta =
+      'v' +
+      (cfg.version || '${config.version}') +
+      (cfg.buildId ? ' · Build ' + cfg.buildId : '') +
+      ' · WordPress Visual Editor';
+
     var topbar = el('div', { className: 'ps-topbar' }, [
       el('div', { className: 'ps-brand' }, [
         el('h1', { className: 'ps-brand-title', text: cfg.pluginName || 'ProSliders' }),
         el('span', {
           className: 'ps-brand-meta ps-num',
-          text: 'v' + (cfg.version || '${config.version}') + ' · WordPress Visual Editor',
+          text: versionMeta,
         }),
       ]),
       el('div', { className: 'ps-topbar-group' }, [
@@ -1460,6 +2171,16 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
           text: state.isFullscreen ? 'Exit Full-Screen' : 'Full-Screen',
           onClick: function () {
             state.isFullscreen = !state.isFullscreen;
+            render();
+          },
+        }),
+        el('button', {
+          type: 'button',
+          className: 'ps-btn',
+          text: 'Sync Studio Bundle',
+          onClick: function () {
+            state.syncModalOpen = true;
+            state.syncError = null;
             render();
           },
         }),
@@ -1543,8 +2264,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               },
             });
 
+      var cardLayout = resolveProjectLayout(slider);
+      var layoutLabel =
+        cardLayout.mode === 'fullwidth'
+          ? 'Full-Width (' +
+            (cardLayout.contentWidthMode === 'custom' ? cardLayout.contentMaxWidth + 'px' : 'Theme width') +
+            ')'
+          : 'Boxed';
+
       var metaText =
         (slider.type ? slider.type.charAt(0).toUpperCase() + slider.type.slice(1) : 'Simple') +
+        ' · ' +
+        layoutLabel +
         ' · ' +
         slides.length +
         ' slide' +
@@ -1598,12 +2329,20 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       ]);
     });
 
+    var syncStatusText =
+      filtered.length +
+      ' slider' +
+      (filtered.length === 1 ? '' : 's') +
+      ' stored in WordPress' +
+      (state.bundledCount > 0 ? ' · ' + state.bundledCount + ' in Studio ZIP bundle' : '') +
+      (state.syncMeta && state.syncMeta.version ? ' · Synced v' + state.syncMeta.version : '');
+
     var body = el('div', { className: 'ps-dashboard-body' }, [
       el('div', { className: 'ps-dashboard-bar' }, [
         searchInput,
         el('div', {
           className: 'ps-brand-meta ps-num',
-          text: filtered.length + ' slider' + (filtered.length === 1 ? '' : 's') + ' stored in WordPress',
+          text: syncStatusText,
         }),
       ]),
       filtered.length
@@ -1624,86 +2363,145 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var layers = getActiveLayersList();
     var selectedLayer = getSelectedLayer();
 
-    // Top bar
+    var topbarLayout = resolveProjectLayout(project);
+    var subtitleText =
+      (project.type || 'simple').charAt(0).toUpperCase() +
+      (project.type || 'simple').slice(1) +
+      ' slider · ' +
+      project.slides.length +
+      ' ' +
+      (project.slides.length === 1 ? 'slide' : 'slides') +
+      (project.staticOverlay && project.staticOverlay.enabled ? ' · Static overlay' : '');
+
     var topbar = el('div', { className: 'ps-topbar' }, [
       el('div', { className: 'ps-topbar-group' }, [
         el('button', {
           type: 'button',
-          className: 'ps-btn',
-          text: '← Projects',
+          className: 'ps-btn ps-btn-sm',
           onClick: function () {
             state.view = 'dashboard';
             render();
           },
-        }),
-        el('strong', { style: { fontSize: '14px' }, text: project.name }),
-        state.isDirty ? el('span', { className: 'ps-unsaved-dot', text: 'Unsaved' }) : null,
+        }, [icon('arrowLeft'), 'Projects']),
+        el('div', { style: { minWidth: '0' } }, [
+          el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } }, [
+            el('strong', { style: { fontSize: '13.5px', color: '#0f172a' }, text: project.name }),
+            state.isDirty ? el('span', { className: 'ps-unsaved-dot', text: 'Unsaved' }) : null,
+          ]),
+          el('div', { className: 'ps-brand-meta ps-num', style: { fontSize: '11px' }, text: subtitleText }),
+        ]),
       ]),
-      el('div', { className: 'ps-topbar-group', role: 'group', 'aria-label': 'Responsive device preview' }, [
-        ['desktop', 'Desktop'],
-        ['tablet', 'Tablet'],
-        ['mobile', 'Mobile'],
-      ].map(function (item) {
-        return el('button', {
+      el('div', { className: 'ps-topbar-group' }, [
+        el(
+          'div',
+          { className: 'ps-segmented', role: 'group', 'aria-label': 'Preview breakpoint' },
+          [
+            ['desktop', 'Desktop', 'monitor'],
+            ['tablet', 'Tablet', 'tablet'],
+            ['mobile', 'Mobile', 'smartphone'],
+          ].map(function (item) {
+            return el('button', {
+              type: 'button',
+              className: 'ps-seg-btn' + (state.device === item[0] ? ' is-active' : ''),
+              onClick: function () {
+                state.device = item[0];
+                render();
+              },
+            }, [icon(item[2]), item[1]]);
+          })
+        ),
+        el('button', {
           type: 'button',
-          className: 'ps-btn ps-btn-sm' + (state.device === item[0] ? ' ps-btn-active' : ''),
-          text: item[1],
+          className: 'ps-btn ps-btn-sm' + (topbarLayout.mode === 'fullwidth' ? ' ps-btn-active' : ''),
+          text: topbarLayout.mode === 'fullwidth' ? 'Full Width: On' : 'Full Width: Off',
+          title: 'Toggle full-width background with boxed website content width',
           onClick: function () {
-            state.device = item[0];
+            pushUndoSnapshot();
+            project.layout = Object.assign({}, topbarLayout, {
+              mode: topbarLayout.mode === 'fullwidth' ? 'boxed' : 'fullwidth',
+            });
+            state.inspectorTab = 'slider';
+            markDirty();
             render();
           },
-        });
-      })),
+        }),
+      ]),
       el('div', { className: 'ps-topbar-group' }, [
         el('button', {
           type: 'button',
-          className: 'ps-btn ps-btn-sm',
-          text: state.isFullscreen ? 'Exit Full-Screen' : 'Full-Screen',
+          className: 'ps-icon-btn',
+          'aria-label': 'Undo',
+          title: 'Undo',
+          disabled: state.undoStack.length === 0,
+          onClick: handleUndo,
+        }, [icon('undo')]),
+        el('button', {
+          type: 'button',
+          className: 'ps-icon-btn',
+          'aria-label': 'Redo',
+          title: 'Redo',
+          disabled: state.redoStack.length === 0,
+          onClick: handleRedo,
+        }, [icon('redo')]),
+        el('button', {
+          type: 'button',
+          className: 'ps-icon-btn' + (state.showGrid ? ' is-active' : ''),
+          'aria-label': 'Toggle canvas grid',
+          'aria-pressed': state.showGrid ? 'true' : 'false',
+          title: 'Toggle canvas alignment grid',
+          onClick: function () {
+            state.showGrid = !state.showGrid;
+            render();
+          },
+        }, [icon('grid')]),
+        el('button', {
+          type: 'button',
+          className: 'ps-icon-btn' + (state.isFullscreen ? ' is-active' : ''),
+          'aria-label': state.isFullscreen ? 'Exit Full-Screen' : 'Full-Screen',
+          title: state.isFullscreen ? 'Exit Full-Screen' : 'Full-Screen Builder',
           onClick: function () {
             state.isFullscreen = !state.isFullscreen;
             render();
           },
-        }),
+        }, [icon('maximize')]),
         el('button', {
           type: 'button',
           className: 'ps-btn ps-btn-sm',
-          text: 'Preview',
           onClick: function () { openPreviewModal(project); },
-        }),
+        }, [icon('play'), 'Preview']),
         el('button', {
           type: 'button',
           className: 'ps-btn ps-btn-sm ps-btn-primary',
           disabled: state.isSaving,
-          text: state.isSaving ? 'Saving...' : 'Save Slider',
           onClick: handleSaveActiveProject,
-        }),
+        }, [icon('save'), state.isSaving ? 'Saving...' : 'Save Slider']),
       ]),
     ]);
 
-    // Add Layer Strip
+    // Add Layer Strip (matches Studio icons & layout)
     var layerTypes = [
-      ['heading', 'Heading'],
-      ['text', 'Text'],
-      ['button', 'Button'],
-      ['image', 'Image'],
-      ['counter', 'Counter'],
-      ['progress', 'Progress'],
-      ['video', 'Video'],
-      ['shape', 'Shape'],
+      ['heading', 'Heading', 'type'],
+      ['text', 'Text', 'type'],
+      ['button', 'Button', 'click'],
+      ['image', 'Image', 'image'],
+      ['counter', 'Counter', 'hash'],
+      ['progress', 'Progress', 'chart'],
+      ['video', 'Video', 'video'],
+      ['shape', 'Shape', 'square'],
     ];
 
     var addLayerBar = el('div', { className: 'ps-add-layer-bar' }, [
       el('span', {
         className: 'ps-add-layer-label',
-        text: isOverlayMode ? 'Add Static Overlay Layer:' : 'Add Slide Layer:',
+        text: isOverlayMode ? 'Add Overlay Layer:' : 'Add Layer:',
       }),
     ].concat(
       layerTypes.map(function (lt) {
         return el('button', {
           type: 'button',
           className: 'ps-btn ps-btn-sm',
-          text: '+ ' + lt[1],
           onClick: function () {
+            pushUndoSnapshot();
             var targetList = getActiveLayersList();
             var created = createDefaultLayer(lt[0], targetList.length);
             targetList.push(created);
@@ -1712,90 +2510,101 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             markDirty();
             render();
           },
-        });
+        }, [icon(lt[2]), lt[1]]);
       })
     ));
 
-    // Left Sidebar: Static Overlay + Slides + Layer Tree
+    // Left Sidebar: Static Overlay checkerboard card + Slides + Layer Tree (matches Studio)
     var overlay = project.staticOverlay;
     var overlayCard;
     if (overlay) {
       overlayCard = el('div', {
         className: 'ps-overlay-card' + (isOverlayMode ? ' is-selected' : ''),
       }, [
-        el('div', { className: 'ps-overlay-card-head' }, [
-          el('span', { className: 'ps-overlay-title', text: 'Static Overlay' }),
+        el('button', {
+          type: 'button',
+          className: 'ps-overlay-main',
+          onClick: function () {
+            state.editTarget = 'static-overlay';
+            state.selectedLayerId = (overlay.layers[0] && overlay.layers[0].id) || null;
+            render();
+          },
+        }, [
+          el('div', { className: 'ps-overlay-thumb' }, [icon('layers')]),
+          el('div', { style: { minWidth: '0', flex: '1' } }, [
+            el('div', { className: 'ps-overlay-title', text: overlay.title || 'Static Overlay' }),
+            el('div', {
+              className: 'ps-overlay-sub ps-num',
+              text: overlay.layers.length + (overlay.layers.length === 1 ? ' layer · ' : ' layers · ') + (overlay.enabled ? 'Active' : 'Off'),
+            }),
+          ]),
+        ]),
+        el('div', { style: { display: 'flex', alignItems: 'center', gap: '2px', flexShrink: '0' } }, [
           el('button', {
             type: 'button',
-            className: 'ps-btn ps-btn-sm',
-            text: overlay.showInEditor ? 'Hide Ghost' : 'Show Ghost',
-            onClick: function () {
+            className: 'ps-icon-btn' + (overlay.showInEditor ? ' is-active' : ''),
+            title: overlay.showInEditor ? 'Visible on regular slides' : 'Hidden while editing slides',
+            'aria-label': 'Toggle static overlay preview',
+            onClick: function (e) {
+              e.stopPropagation();
               overlay.showInEditor = !overlay.showInEditor;
               markDirty();
               render();
             },
-          }),
-        ]),
-        el('div', {
-          className: 'ps-overlay-sub ps-num',
-          text:
-            (overlay.enabled ? 'Active' : 'Paused') +
-            ' · ' +
-            overlay.layers.length +
-            ' persistent layer' +
-            (overlay.layers.length === 1 ? '' : 's'),
-        }),
-        el('div', { className: 'ps-topbar-group' }, [
+          }, [icon(overlay.showInEditor ? 'eye' : 'eyeOff')]),
           el('button', {
             type: 'button',
-            className: 'ps-btn ps-btn-sm ps-btn-indigo',
-            text: isOverlayMode ? 'Editing Overlay' : 'Edit Overlay',
-            onClick: function () {
-              state.editTarget = 'static-overlay';
-              state.selectedLayerId = (overlay.layers[0] && overlay.layers[0].id) || null;
-              state.inspectorTab = 'slide';
-              render();
-            },
-          }),
-          el('button', {
-            type: 'button',
-            className: 'ps-btn ps-btn-sm ps-btn-danger',
-            text: 'Remove',
-            onClick: function () {
+            className: 'ps-icon-btn is-danger',
+            title: 'Remove Static Overlay',
+            'aria-label': 'Remove Static Overlay',
+            onClick: function (e) {
+              e.stopPropagation();
+              pushUndoSnapshot();
               delete project.staticOverlay;
               state.editTarget = 'slide';
               state.selectedLayerId = (activeSlide && activeSlide.layers[0] && activeSlide.layers[0].id) || null;
               markDirty();
               render();
             },
-          }),
+          }, [icon('trash')]),
         ]),
       ]);
     } else {
-      overlayCard = el('div', { className: 'ps-overlay-card' }, [
-        el('div', { className: 'ps-overlay-title', text: 'Static Overlay' }),
-        el('div', {
-          className: 'ps-overlay-sub',
-          text: 'Pin logos, headers, or CTAs over all slides.',
-        }),
+      overlayCard = el('div', { className: 'ps-overlay-card is-empty' }, [
+        el('div', { className: 'ps-overlay-main', style: { cursor: 'default' } }, [
+          el('div', { className: 'ps-overlay-thumb' }, [icon('layers')]),
+          el('div', { style: { minWidth: '0', flex: '1' } }, [
+            el('div', { className: 'ps-overlay-title', text: 'Static Overlay' }),
+            el('div', { className: 'ps-overlay-sub', text: 'Pinned above slides' }),
+          ]),
+        ]),
         el('button', {
           type: 'button',
           className: 'ps-btn ps-btn-sm ps-btn-indigo',
-          text: '+ Add Static Overlay',
+          text: 'Add',
           onClick: function () {
-            var brand = createDefaultLayer('heading', 0);
-            brand.name = 'Brand Mark';
-            brand.content = 'PROSLIDERS';
-            brand.x = 5;
-            brand.y = 6;
-            brand.width = 24;
-            brand.style.fontSize = 15;
+            pushUndoSnapshot();
+            var brand = createDefaultLayer('text', 0);
+            brand.name = 'Persistent Brand Mark';
+            brand.content = 'PROSLIDERS · STUDIO';
+            brand.x = 7;
+            brand.y = 7;
+            brand.widthMode = 'auto';
+            brand.minWidthPx = 140;
+            brand.maxWidthPx = 280;
+            brand.style.fontSize = 13;
+            brand.style.fontWeight = 700;
+            brand.style.backgroundColor = 'rgba(15, 23, 42, 0.6)';
+            brand.style.paddingX = 14;
+            brand.style.paddingY = 8;
             var cta = createDefaultLayer('button', 1);
             cta.name = 'Persistent CTA';
             cta.content = 'Book Demo';
-            cta.x = 76;
-            cta.y = 6;
-            cta.width = 18;
+            cta.x = 74;
+            cta.y = 7;
+            cta.widthMode = 'auto';
+            cta.minWidthPx = 130;
+            cta.maxWidthPx = 220;
             project.staticOverlay = {
               enabled: true,
               title: 'Static Overlay',
@@ -1804,7 +2613,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             };
             state.editTarget = 'static-overlay';
             state.selectedLayerId = brand.id;
-            state.inspectorTab = 'slide';
+            state.inspectorTab = 'layer';
             markDirty();
             render();
           },
@@ -1815,61 +2624,120 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var slideItems = project.slides.map(function (sl, idx) {
       var mini = el('div', { className: 'ps-slide-mini' });
       applySlideBackgroundStyle(mini, sl.background);
-      return el('button', {
-        type: 'button',
+      return el('div', {
         className: 'ps-slide-item' + (!isOverlayMode && idx === state.activeSlideIndex ? ' is-selected' : ''),
-        onClick: function () {
-          state.editTarget = 'slide';
-          state.activeSlideIndex = idx;
-          state.selectedLayerId = (sl.layers[0] && sl.layers[0].id) || null;
-          render();
-        },
       }, [
-        mini,
-        el('div', { className: 'ps-slide-info' }, [
-          el('div', { className: 'ps-slide-name', text: (idx + 1) + '. ' + (sl.title || 'Slide') }),
-          el('div', { className: 'ps-slide-meta ps-num', text: (sl.layers ? sl.layers.length : 0) + ' layers' }),
+        el('button', {
+          type: 'button',
+          style: { display: 'flex', alignItems: 'center', gap: '8px', flex: '1', minWidth: '0', border: '0', background: 'transparent', padding: '0', textAlign: 'left', cursor: 'pointer' },
+          onClick: function () {
+            state.editTarget = 'slide';
+            state.activeSlideIndex = idx;
+            state.selectedLayerId = (sl.layers[0] && sl.layers[0].id) || null;
+            render();
+          },
+        }, [
+          mini,
+          el('div', { className: 'ps-slide-info' }, [
+            el('div', { className: 'ps-slide-name', text: (idx + 1) + '. ' + (sl.title || 'Slide') }),
+            el('div', { className: 'ps-slide-meta ps-num', text: (sl.layers ? sl.layers.length : 0) + ' layers' }),
+          ]),
+        ]),
+        el('div', { style: { display: 'flex', alignItems: 'center', gap: '2px', flexShrink: '0' } }, [
+          el('button', {
+            type: 'button',
+            className: 'ps-icon-btn',
+            title: 'Duplicate slide',
+            'aria-label': 'Duplicate slide',
+            onClick: function () {
+              pushUndoSnapshot();
+              var dup = deepClone(sl);
+              dup.id = uid('slide');
+              dup.title = (sl.title || 'Slide') + ' (Copy)';
+              dup.layers = (dup.layers || []).map(function (l) { l.id = uid('lyr'); return l; });
+              project.slides.push(dup);
+              state.editTarget = 'slide';
+              state.activeSlideIndex = project.slides.length - 1;
+              state.selectedLayerId = (dup.layers[0] && dup.layers[0].id) || null;
+              markDirty();
+              render();
+            },
+          }, [icon('copy')]),
+          project.slides.length > 1
+            ? el('button', {
+                type: 'button',
+                className: 'ps-icon-btn is-danger',
+                title: 'Delete slide',
+                'aria-label': 'Delete slide',
+                onClick: function () {
+                  pushUndoSnapshot();
+                  project.slides.splice(idx, 1);
+                  if (state.activeSlideIndex >= project.slides.length) state.activeSlideIndex = project.slides.length - 1;
+                  markDirty();
+                  render();
+                },
+              }, [icon('trash')])
+            : null,
         ]),
       ]);
     });
 
-    var layerRows = layers.map(function (lyr) {
-      var isSel = lyr.id === state.selectedLayerId;
-      return el('div', {
-        className: 'ps-layer-row' + (isSel ? (isOverlayMode ? ' is-overlay-selected' : ' is-selected') : ''),
-      }, [
-        el('button', {
-          type: 'button',
-          className: 'ps-layer-select-btn',
-          text: (lyr.locked ? '[Locked] ' : '') + (lyr.name || lyr.type),
-          onClick: function () {
-            state.selectedLayerId = lyr.id;
-            state.inspectorTab = 'layer';
-            render();
-          },
-        }),
-        el('button', {
-          type: 'button',
-          className: 'ps-btn ps-btn-sm',
-          text: lyr.visible ? 'Hide' : 'Show',
-          onClick: function () {
-            lyr.visible = !lyr.visible;
-            markDirty();
-            render();
-          },
-        }),
-      ]);
-    });
+    var layerRows = layers
+      .slice()
+      .sort(function (a, b) { return (b.zIndex || 0) - (a.zIndex || 0); })
+      .map(function (lyr) {
+        var isSel = lyr.id === state.selectedLayerId;
+        return el('div', {
+          className: 'ps-layer-row' + (isSel ? (isOverlayMode ? ' is-overlay-selected' : ' is-selected') : ''),
+        }, [
+          el('button', {
+            type: 'button',
+            className: 'ps-layer-select-btn',
+            text: lyr.name || lyr.type,
+            onClick: function () {
+              state.selectedLayerId = lyr.id;
+              state.inspectorTab = 'layer';
+              render();
+            },
+          }),
+          el('div', { style: { display: 'flex', alignItems: 'center', gap: '2px', flexShrink: '0' } }, [
+            el('button', {
+              type: 'button',
+              className: 'ps-icon-btn',
+              title: lyr.visible ? 'Hide layer' : 'Show layer',
+              'aria-label': (lyr.visible ? 'Hide ' : 'Show ') + (lyr.name || lyr.type),
+              onClick: function () {
+                lyr.visible = !lyr.visible;
+                markDirty();
+                render();
+              },
+            }, [icon(lyr.visible ? 'eye' : 'eyeOff')]),
+            el('button', {
+              type: 'button',
+              className: 'ps-icon-btn',
+              title: lyr.locked ? 'Unlock layer' : 'Lock layer',
+              'aria-label': (lyr.locked ? 'Unlock ' : 'Lock ') + (lyr.name || lyr.type),
+              style: lyr.locked ? { color: '#d97706' } : undefined,
+              onClick: function () {
+                lyr.locked = !lyr.locked;
+                markDirty();
+                render();
+              },
+            }, [icon(lyr.locked ? 'lock' : 'unlock')]),
+          ]),
+        ]);
+      });
 
     var leftSidebar = el('aside', { className: 'ps-sidebar-left', 'aria-label': 'Slides and layers' }, [
       el('div', { className: 'ps-panel-section' }, [
         el('div', { className: 'ps-panel-header' }, [
-          el('h2', { className: 'ps-panel-title', text: 'Slides & Overlay' }),
+          el('h2', { className: 'ps-panel-title', text: 'Slides' }),
           el('button', {
             type: 'button',
             className: 'ps-btn ps-btn-sm',
-            text: '+ Slide',
+            style: { borderColor: 'transparent', color: '#2563eb' },
             onClick: function () {
+              pushUndoSnapshot();
               var nextSlide = createBlankSlider('').slides[0];
               nextSlide.title = 'Slide ' + (project.slides.length + 1);
               project.slides.push(nextSlide);
@@ -1879,38 +2747,57 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               markDirty();
               render();
             },
-          }),
+          }, [icon('plus'), 'Add Slide']),
         ]),
         overlayCard,
         el('div', { className: 'ps-slide-list' }, slideItems),
       ]),
-      el('div', { className: 'ps-panel-section' }, [
+      el('div', { className: 'ps-panel-section', style: { flex: '1' } }, [
         el('div', { className: 'ps-panel-header' }, [
-          el('h2', { className: 'ps-panel-title', text: isOverlayMode ? 'Overlay Layers' : 'Slide Layers' }),
-          el('span', { className: 'ps-brand-meta ps-num', text: String(layers.length) }),
+          el('h2', { className: 'ps-panel-title', text: isOverlayMode ? 'Static Overlay Layers' : 'Layers' }),
+          el('span', { className: 'ps-brand-meta ps-num', text: layers.length + ' total' }),
         ]),
         layers.length
           ? el('div', { className: 'ps-layer-list' }, layerRows)
-          : el('div', { className: 'ps-brand-meta', text: 'No layers yet. Use the top bar to add one.' }),
+          : el('div', { className: 'ps-brand-meta', text: 'Use the Add Layer toolbar above to place headings, buttons, counters, or media.' }),
       ]),
     ]);
 
-    // Center Stage
+    // Center Stage (matches Studio stage frame, scaling, grid & selection badges)
     var stageHeight =
       state.device === 'mobile'
-        ? project.mobileHeight || 420
+        ? Math.min(project.mobileHeight || 460, 440)
         : state.device === 'tablet'
-        ? project.tabletHeight || 460
-        : Math.min(project.height || 520, 480);
+        ? Math.min(project.tabletHeight || 500, 440)
+        : Math.min(project.height || 580, 455);
 
     var layout = resolveProjectLayout(project);
     var isFullWidthDesktop = layout.mode === 'fullwidth' && state.device === 'desktop';
     var fullRef = Math.max(1600, layout.contentMaxWidth + 240);
     var contentBoxPct = Math.min(88, Math.max(50, Math.round((layout.contentMaxWidth / fullRef) * 1000) / 10));
+    var stageBaselineW = state.device === 'mobile' ? 390 : state.device === 'tablet' ? 768 : (isFullWidthDesktop ? layout.contentMaxWidth : (project.width || 1200));
+    var estStageW = state.device === 'mobile' ? 390 : state.device === 'tablet' ? 768 : Math.min(920, stageBaselineW);
+    var fontScaleRatio = clamp(estStageW / stageBaselineW, 0.62, 1);
+
+    var stageCaptionText =
+      state.device === 'desktop'
+        ? (isFullWidthDesktop
+            ? 'Full-Width · ' + (layout.contentWidthMode === 'theme' ? 'Theme Width (' + layout.contentMaxWidth + 'px)' : layout.contentMaxWidth + 'px Box') + ' × ' + (project.height || 580) + 'px'
+            : (project.width || 1200) + ' × ' + (project.height || 580) + 'px')
+        : state.device === 'tablet'
+        ? '768 × ' + (project.tabletHeight || 500) + 'px'
+        : '390 × ' + (project.mobileHeight || 460) + 'px';
 
     var canvasFrame = el('div', {
       className: 'ps-canvas-frame device-' + state.device + (isFullWidthDesktop ? ' is-fullwidth' : ''),
-      style: { height: stageHeight + 'px' },
+      style: {
+        height: stageHeight + 'px',
+        width: state.device === 'mobile' ? '390px' : state.device === 'tablet' ? '768px' : '100%',
+      },
+      onClick: function () {
+        state.selectedLayerId = null;
+        render();
+      },
     });
 
     var bgRefSlide = isOverlayMode ? project.slides[0] : activeSlide;
@@ -1935,6 +2822,10 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       style: { maxWidth: isFullWidthDesktop ? contentBoxPct + '%' : '100%' },
     });
 
+    if (state.showGrid) {
+      contentBox.appendChild(el('div', { className: 'ps-canvas-grid', 'aria-hidden': 'true' }));
+    }
+
     if (isFullWidthDesktop && layout.showSafeAreaGuides) {
       contentBox.appendChild(
         el('div', { className: 'ps-safe-guides', 'aria-hidden': 'true' }, [
@@ -1949,10 +2840,11 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       );
     }
 
-    // Active editable layers (always boxed inside contentBox)
+    // Active editable layers (boxed inside contentBox, full width-mode CSS)
     layers.forEach(function (lyr) {
       var box = resolveLayerBox(lyr, state.device);
       if (!lyr.visible || box.hidden) return;
+      var wStyle = computeLayerWidthStyle(box, fontScaleRatio);
       var isSel = lyr.id === state.selectedLayerId;
       var layerEl = el('div', {
         className:
@@ -1966,11 +2858,15 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         style: {
           left: box.x + '%',
           top: box.y + '%',
-          width: box.width + '%',
+          width: wStyle.width,
+          minWidth: wStyle.minWidth,
+          maxWidth: wStyle.maxWidth,
+          boxSizing: 'border-box',
           zIndex: String((lyr.zIndex || 2) + 5),
           animationDuration: ((lyr.animation && lyr.animation.durationMs) || 650) + 'ms',
           animationDelay: ((lyr.animation && lyr.animation.delayMs) || 0) + 'ms',
         },
+        onClick: function (e) { e.stopPropagation(); },
         onPointerDown: function (e) {
           if (e.target && e.target.classList && e.target.classList.contains('ps-resize-handle')) return;
           e.stopPropagation();
@@ -1980,6 +2876,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             render();
             return;
           }
+          pushUndoSnapshot();
           var rect = contentBox.getBoundingClientRect();
           var startX = e.clientX;
           var startY = e.clientY;
@@ -1989,8 +2886,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             var dxPct = ((ev.clientX - startX) / rect.width) * 100;
             var dyPct = ((ev.clientY - startY) / rect.height) * 100;
             updateLayerBox(lyr, state.device, { x: Math.round(origX + dxPct), y: Math.round(origY + dyPct) });
-            layerEl.style.left = resolveLayerBox(lyr, state.device).x + '%';
-            layerEl.style.top = resolveLayerBox(lyr, state.device).y + '%';
+            var updatedBox = resolveLayerBox(lyr, state.device);
+            layerEl.style.left = updatedBox.x + '%';
+            layerEl.style.top = updatedBox.y + '%';
             markDirty();
           }
           function onUp() {
@@ -2001,7 +2899,16 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
         },
-      }, [buildLayerContentNode(lyr, box.fontSize, false)]);
+      }, [buildLayerContentNode(lyr, box, fontScaleRatio, false)]);
+
+      if (isSel) {
+        layerEl.appendChild(
+          el('span', {
+            className: 'ps-layer-badge ps-num',
+            text: (lyr.name || lyr.type) + ' · ' + formatWidthLabel(box) + ' · ' + box.fontSize + 'px',
+          })
+        );
+      }
 
       if (isSel && !lyr.locked) {
         layerEl.appendChild(
@@ -2010,13 +2917,33 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             title: 'Drag to resize layer width',
             onPointerDown: function (e) {
               e.stopPropagation();
+              pushUndoSnapshot();
               var rect = contentBox.getBoundingClientRect();
+              var startPxW = layerEl.getBoundingClientRect().width;
               var startX = e.clientX;
-              var origW = box.width;
+              var startBox = resolveLayerBox(lyr, state.device);
               function onMove(ev) {
-                var dwPct = ((ev.clientX - startX) / rect.width) * 100;
-                updateLayerBox(lyr, state.device, { width: Math.round(origW + dwPct) });
-                layerEl.style.width = resolveLayerBox(lyr, state.device).width + '%';
+                var dxPx = ev.clientX - startX;
+                var dwPct = rect.width > 0 ? (dxPx / rect.width) * 100 : 0;
+                if (startBox.widthMode === 'fixed' || startBox.widthMode === 'auto') {
+                  updateLayerBox(lyr, state.device, {
+                    widthMode: 'fixed',
+                    fixedWidthPx: Math.round((startPxW + dxPx) / fontScaleRatio),
+                  });
+                } else if (startBox.widthMode === 'range') {
+                  var targetUnscaled = Math.round((startPxW + dxPx) / fontScaleRatio);
+                  var patch = { width: Math.round(startBox.width + dwPct) };
+                  if (targetUnscaled > startBox.maxWidthPx) patch.maxWidthPx = targetUnscaled;
+                  if (targetUnscaled < startBox.minWidthPx) patch.minWidthPx = targetUnscaled;
+                  updateLayerBox(lyr, state.device, patch);
+                } else {
+                  updateLayerBox(lyr, state.device, { width: Math.round(startBox.width + dwPct) });
+                }
+                var nextBox = resolveLayerBox(lyr, state.device);
+                var nextCss = computeLayerWidthStyle(nextBox, fontScaleRatio);
+                layerEl.style.width = nextCss.width;
+                layerEl.style.minWidth = nextCss.minWidth;
+                layerEl.style.maxWidth = nextCss.maxWidth;
                 markDirty();
               }
               function onUp() {
@@ -2033,22 +2960,26 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       contentBox.appendChild(layerEl);
     });
 
-    // Live Ghost Static Overlay when editing regular slides (boxed inside contentBox)
+    // Live Ghost Static Overlay when editing regular slides
     if (!isOverlayMode && overlay && overlay.enabled && overlay.showInEditor && overlay.layers.length) {
       var ghostWrap = el('div', { className: 'ps-canvas-overlay-ghost' });
       overlay.layers.forEach(function (ol) {
         var obox = resolveLayerBox(ol, state.device);
         if (!ol.visible || obox.hidden) return;
+        var owStyle = computeLayerWidthStyle(obox, fontScaleRatio);
         ghostWrap.appendChild(
           el('div', {
             style: {
               position: 'absolute',
               left: obox.x + '%',
               top: obox.y + '%',
-              width: obox.width + '%',
-              opacity: '0.88',
+              width: owStyle.width,
+              minWidth: owStyle.minWidth,
+              maxWidth: owStyle.maxWidth,
+              boxSizing: 'border-box',
+              opacity: '0.9',
             },
-          }, [buildLayerContentNode(ol, obox.fontSize, false)])
+          }, [buildLayerContentNode(ol, obox, fontScaleRatio, false)])
         );
       });
       contentBox.appendChild(ghostWrap);
@@ -2056,7 +2987,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
 
     canvasFrame.appendChild(contentBox);
 
-    // Bottom Animation Timeline
+    // Bottom Animation Timeline (matches Studio TimelinePanel)
     var maxMs = 2400;
     layers.forEach(function (l) {
       var end = ((l.animation && l.animation.delayMs) || 0) + ((l.animation && l.animation.durationMs) || 650);
@@ -2066,19 +2997,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var timelineEl = el('div', { className: 'ps-timeline' }, [
       el('div', { className: 'ps-timeline-head' }, [
         el('div', { className: 'ps-topbar-group' }, [
-          el('h2', { className: 'ps-panel-title', text: 'Animation Timeline' }),
+          el('h2', { className: 'ps-panel-title', text: 'Animation Timeline · ' + (isOverlayMode ? 'Static Overlay' : (activeSlide && activeSlide.title) || 'Slide') }),
           el('span', { className: 'ps-brand-meta ps-num', text: maxMs + 'ms' }),
         ]),
         el('div', { className: 'ps-topbar-group' }, [
           el('button', {
             type: 'button',
             className: 'ps-btn ps-btn-sm',
-            text: 'Play Timeline',
             onClick: function () {
               state.playNonce += 1;
               render();
             },
-          }),
+          }, [icon('play'), 'Replay']),
           el('button', {
             type: 'button',
             className: 'ps-btn ps-btn-sm',
@@ -2099,9 +3029,17 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               var dur = (l.animation && l.animation.durationMs) || 650;
               var leftPct = (delay / maxMs) * 100;
               var widthPct = Math.max(4, (dur / maxMs) * 100);
-              return el('div', { className: 'ps-track-row' }, [
+              return el('div', {
+                className: 'ps-track-row',
+                style: { cursor: 'pointer' },
+                onClick: function () {
+                  state.selectedLayerId = l.id;
+                  state.inspectorTab = 'layer';
+                  render();
+                },
+              }, [
                 el('span', {
-                  style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: l.id === state.selectedLayerId ? '700' : '500' },
+                  style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: l.id === state.selectedLayerId ? '700' : '500', color: l.id === state.selectedLayerId ? '#1d4ed8' : '#334155' },
                   text: l.name || l.type,
                 }),
                 el('div', { className: 'ps-track-bar-bg' }, [
@@ -2119,9 +3057,13 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
 
     var centerCol = el('section', { className: 'ps-center-col', 'aria-label': 'Visual slider canvas' }, [
       el('div', { className: 'ps-stage-wrap' }, [
+        el('div', { className: 'ps-stage-caption' + (isFullWidthDesktop ? ' is-fullwidth' : '') }, [
+          el('span', { className: 'ps-num', text: (isOverlayMode ? 'Static Overlay · ' : ((activeSlide && activeSlide.title) || 'Slide') + ' / ') + stageCaptionText }),
+          el('span', { text: 'Drag to move · Drag right handle to resize' }),
+        ]),
         isOverlayMode
           ? el('div', { className: 'ps-stage-banner' }, [
-              el('span', { text: 'Editing Static Overlay — Persistent above all slides (empty space is click-through)' }),
+              el('span', { text: 'Editing Static Overlay — Pinned above all slides (empty space is click-through)' }),
               el('button', {
                 type: 'button',
                 className: 'ps-btn ps-btn-sm',
@@ -2138,30 +3080,89 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       timelineEl,
     ]);
 
-    // Right Inspector
+    // Right Inspector (matches Studio InspectorPanel 1:1)
     var inspectorContent = [];
     if (state.inspectorTab === 'layer') {
       if (!selectedLayer) {
         inspectorContent.push(
-          el('div', { className: 'ps-brand-meta', text: 'Select a layer on the canvas or layer tree to edit its properties.' })
+          el('div', { className: 'ps-brand-meta', style: { padding: '16px', border: '1px dashed #e2e8f0', borderRadius: '8px', textAlign: 'center' }, text: 'Click any layer on the canvas or in the Layer Tree to edit its content, responsive width, and typography.' })
         );
       } else {
         var sBox = resolveLayerBox(selectedLayer, state.device);
         inspectorContent.push(
-          el('div', { className: 'ps-field' }, [
-            el('label', { className: 'ps-label', text: 'Layer Content' }),
-            el('textarea', {
-              className: 'ps-textarea',
-              'data-ps-focus': 'layer-content',
-              value: selectedLayer.content || '',
-              onInput: function (e) {
-                selectedLayer.content = e.target.value;
-                markDirty();
-                render();
-              },
-            }),
+          el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', paddingBottom: '10px', borderBottom: '1px solid #f1f5f9' } }, [
+            el('div', { style: { minWidth: '0', flex: '1' } }, [
+              el('input', {
+                type: 'text',
+                className: 'ps-input',
+                style: { fontWeight: '600', fontSize: '13px', borderColor: 'transparent', padding: '2px 4px', minHeight: '26px' },
+                value: selectedLayer.name || selectedLayer.type,
+                onInput: function (e) {
+                  selectedLayer.name = e.target.value;
+                  markDirty();
+                },
+              }),
+              el('div', { className: 'ps-brand-meta', style: { fontSize: '11px', paddingLeft: '4px', textTransform: 'capitalize' }, text: (isOverlayMode ? 'Static overlay · ' : '') + selectedLayer.type + ' layer · ' + state.device + ' view' }),
+            ]),
+            el('div', { style: { display: 'flex', alignItems: 'center', gap: '2px', flexShrink: '0' } }, [
+              el('button', {
+                type: 'button',
+                className: 'ps-icon-btn',
+                title: 'Duplicate layer',
+                'aria-label': 'Duplicate layer',
+                onClick: function () {
+                  pushUndoSnapshot();
+                  var list = getActiveLayersList();
+                  var copy = deepClone(selectedLayer);
+                  copy.id = uid('lyr');
+                  copy.name = (selectedLayer.name || selectedLayer.type) + ' Copy';
+                  copy.x = clamp((selectedLayer.x || 7) + 3, 0, 90);
+                  copy.y = clamp((selectedLayer.y || 20) + 4, 0, 88);
+                  copy.zIndex = (selectedLayer.zIndex || 2) + 1;
+                  list.push(copy);
+                  state.selectedLayerId = copy.id;
+                  markDirty();
+                  render();
+                },
+              }, [icon('copy')]),
+              el('button', {
+                type: 'button',
+                className: 'ps-icon-btn is-danger',
+                title: 'Delete layer',
+                'aria-label': 'Delete layer',
+                onClick: function () {
+                  pushUndoSnapshot();
+                  var list = getActiveLayersList();
+                  var idx = list.findIndex(function (x) { return x.id === selectedLayer.id; });
+                  if (idx >= 0) {
+                    list.splice(idx, 1);
+                    state.selectedLayerId = (list[0] && list[0].id) || null;
+                    markDirty();
+                    render();
+                  }
+                },
+              }, [icon('trash')]),
+            ]),
           ])
         );
+
+        if (selectedLayer.type !== 'shape') {
+          inspectorContent.push(
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: selectedLayer.type === 'image' ? 'Alt Text / Caption' : 'Text' }),
+              el('textarea', {
+                className: 'ps-textarea',
+                'data-ps-focus': 'layer-content',
+                value: selectedLayer.content || '',
+                onInput: function (e) {
+                  selectedLayer.content = e.target.value;
+                  markDirty();
+                  render();
+                },
+              }),
+            ])
+          );
+        }
 
         if (selectedLayer.type === 'button' || selectedLayer.type === 'image' || selectedLayer.type === 'video' || selectedLayer.type === 'counter') {
           var subLabel =
@@ -2170,8 +3171,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               : selectedLayer.type === 'image'
               ? 'Image URL'
               : selectedLayer.type === 'video'
-              ? 'Video URL'
-              : 'Counter Suffix';
+              ? 'Embed URL'
+              : 'Unit Suffix';
           inspectorContent.push(
             el('div', { className: 'ps-field' }, [
               el('label', { className: 'ps-label', text: subLabel }),
@@ -2190,7 +3191,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 ? el('button', {
                     type: 'button',
                     className: 'ps-btn ps-btn-sm',
-                    text: 'Choose from WordPress Media Library',
+                    style: { marginTop: '4px' },
                     onClick: function () {
                       openWpMediaLibrary('Select Layer Image', function (media) {
                         if (media.url) {
@@ -2201,48 +3202,91 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                         }
                       });
                     },
-                  })
+                  }, [icon('image'), 'Choose from WordPress Media Library'])
                 : null,
             ])
           );
         }
 
-        inspectorContent.push(
-          el('div', { className: 'ps-field-row' }, [
+        if (selectedLayer.type === 'counter' || selectedLayer.type === 'progress') {
+          inspectorContent.push(
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'X (%) · ' + state.device }),
+              el('label', { className: 'ps-label', text: selectedLayer.type === 'progress' ? 'Percent (0-100)' : 'Target Number' }),
               el('input', {
                 type: 'number',
                 className: 'ps-input ps-num',
-                value: sBox.x,
+                value: selectedLayer.numericValue !== undefined ? selectedLayer.numericValue : 100,
                 onInput: function (e) {
-                  updateLayerBox(selectedLayer, state.device, { x: Number(e.target.value) });
+                  selectedLayer.numericValue = Number(e.target.value);
+                  markDirty();
+                  render();
+                },
+              }),
+            ])
+          );
+        }
+
+        // Position & 4-Mode Width Section
+        var widthInputsNode = null;
+        if (sBox.widthMode === 'fixed') {
+          widthInputsNode = el('div', { className: 'ps-field' }, [
+            el('label', { className: 'ps-label', text: 'Fixed Width (px)' }),
+            el('input', {
+              type: 'number',
+              min: '40',
+              max: '1600',
+              step: '10',
+              className: 'ps-input ps-num',
+              value: sBox.fixedWidthPx,
+              onInput: function (e) {
+                updateLayerBox(selectedLayer, state.device, { fixedWidthPx: Number(e.target.value) });
+                markDirty();
+                render();
+              },
+            }),
+          ]);
+        } else if (sBox.widthMode === 'percent') {
+          widthInputsNode = el('div', { className: 'ps-field' }, [
+            el('label', { className: 'ps-label', text: 'Width (%)' }),
+            el('input', {
+              type: 'number',
+              min: '5',
+              max: '100',
+              className: 'ps-input ps-num',
+              value: Math.round(sBox.width),
+              onInput: function (e) {
+                updateLayerBox(selectedLayer, state.device, { width: Number(e.target.value) });
+                markDirty();
+                render();
+              },
+            }),
+          ]);
+        } else if (sBox.widthMode === 'range') {
+          widthInputsNode = el('div', { className: 'ps-field-row-3' }, [
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Min (px)' }),
+              el('input', {
+                type: 'number',
+                min: '40',
+                max: '1400',
+                step: '10',
+                className: 'ps-input ps-num',
+                value: sBox.minWidthPx,
+                onInput: function (e) {
+                  updateLayerBox(selectedLayer, state.device, { minWidthPx: Number(e.target.value) });
                   markDirty();
                   render();
                 },
               }),
             ]),
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Y (%) · ' + state.device }),
+              el('label', { className: 'ps-label', text: 'Target (%)' }),
               el('input', {
                 type: 'number',
+                min: '5',
+                max: '100',
                 className: 'ps-input ps-num',
-                value: sBox.y,
-                onInput: function (e) {
-                  updateLayerBox(selectedLayer, state.device, { y: Number(e.target.value) });
-                  markDirty();
-                  render();
-                },
-              }),
-            ]),
-          ]),
-          el('div', { className: 'ps-field-row' }, [
-            el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Width (%)' }),
-              el('input', {
-                type: 'number',
-                className: 'ps-input ps-num',
-                value: sBox.width,
+                value: Math.round(sBox.width),
                 onInput: function (e) {
                   updateLayerBox(selectedLayer, state.device, { width: Number(e.target.value) });
                   markDirty();
@@ -2251,119 +3295,405 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               }),
             ]),
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Font Size (px)' }),
+              el('label', { className: 'ps-label', text: 'Max (px)' }),
               el('input', {
                 type: 'number',
+                min: '60',
+                max: '1600',
+                step: '10',
                 className: 'ps-input ps-num',
-                value: sBox.fontSize,
+                value: sBox.maxWidthPx,
                 onInput: function (e) {
-                  updateLayerBox(selectedLayer, state.device, { fontSize: Number(e.target.value) });
+                  updateLayerBox(selectedLayer, state.device, { maxWidthPx: Number(e.target.value) });
                   markDirty();
                   render();
                 },
               }),
             ]),
-          ]),
-          el('div', { className: 'ps-field-row' }, [
+          ]);
+        } else {
+          widthInputsNode = el('div', { className: 'ps-field-row' }, [
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Text Color' }),
-              el('input', {
-                type: 'color',
-                className: 'ps-input',
-                value: (selectedLayer.style && selectedLayer.style.color) || '#ffffff',
-                onInput: function (e) {
-                  selectedLayer.style.color = e.target.value;
-                  markDirty();
-                  render();
-                },
-              }),
-            ]),
-            el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Fill Color' }),
-              el('input', {
-                type: 'text',
-                className: 'ps-input',
-                value: (selectedLayer.style && selectedLayer.style.backgroundColor) || 'transparent',
-                onInput: function (e) {
-                  selectedLayer.style.backgroundColor = e.target.value;
-                  markDirty();
-                  render();
-                },
-              }),
-            ]),
-          ]),
-          el('div', { className: 'ps-field' }, [
-            el('label', { className: 'ps-label', text: 'Entrance Animation' }),
-            el(
-              'select',
-              {
-                className: 'ps-select',
-                value: (selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade',
-                onChange: function (e) {
-                  selectedLayer.animation.inEffect = e.target.value;
-                  markDirty();
-                  render();
-                },
-              },
-              ['none', 'fade', 'slideUp', 'slideDown', 'slideLeft', 'slideRight', 'zoomIn', 'revealClip', 'blurIn', 'rotateIn'].map(function (eff) {
-                return el('option', { value: eff, text: eff, selected: ((selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade') === eff });
-              })
-            ),
-          ]),
-          el('div', { className: 'ps-field-row' }, [
-            el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Delay (ms)' }),
+              el('label', { className: 'ps-label', text: 'Min Guard (px)' }),
               el('input', {
                 type: 'number',
+                min: '40',
+                max: '1400',
+                step: '10',
                 className: 'ps-input ps-num',
-                value: (selectedLayer.animation && selectedLayer.animation.delayMs) || 0,
+                value: sBox.minWidthPx,
                 onInput: function (e) {
-                  selectedLayer.animation.delayMs = clamp(e.target.value, 0, 10000);
+                  updateLayerBox(selectedLayer, state.device, { minWidthPx: Number(e.target.value) });
                   markDirty();
                   render();
                 },
               }),
             ]),
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Duration (ms)' }),
+              el('label', { className: 'ps-label', text: 'Max Guard (px)' }),
               el('input', {
                 type: 'number',
+                min: '60',
+                max: '1600',
+                step: '10',
                 className: 'ps-input ps-num',
-                value: (selectedLayer.animation && selectedLayer.animation.durationMs) || 650,
+                value: sBox.maxWidthPx,
                 onInput: function (e) {
-                  selectedLayer.animation.durationMs = clamp(e.target.value, 100, 5000);
+                  updateLayerBox(selectedLayer, state.device, { maxWidthPx: Number(e.target.value) });
                   markDirty();
                   render();
                 },
               }),
             ]),
+          ]);
+        }
+
+        inspectorContent.push(
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('div', { className: 'ps-section-head' }, [
+              el('h4', { className: 'ps-section-title', style: { textTransform: 'capitalize' }, text: 'Position & Width (' + state.device + ')' }),
+              el('div', { style: { display: 'flex', alignItems: 'center', gap: '6px' } }, [
+                state.device !== 'desktop' && sBox.hasOverrides
+                  ? el('button', {
+                      type: 'button',
+                      className: 'ps-btn ps-btn-sm',
+                      style: { minHeight: '22px', padding: '0 6px', fontSize: '11px', borderColor: 'transparent' },
+                      onClick: function () {
+                        pushUndoSnapshot();
+                        if (selectedLayer.responsive) delete selectedLayer.responsive[state.device];
+                        markDirty();
+                        render();
+                      },
+                    }, [icon('rotate'), 'Reset'])
+                  : null,
+                el('label', { className: 'ps-checkbox-row', style: { fontSize: '11.5px', gap: '4px' } }, [
+                  el('input', {
+                    type: 'checkbox',
+                    checked: sBox.hidden,
+                    onChange: function (e) {
+                      updateLayerBox(selectedLayer, state.device, { hidden: e.target.checked });
+                      markDirty();
+                      render();
+                    },
+                  }),
+                  'Hide',
+                ]),
+              ]),
+            ]),
+            state.device !== 'desktop'
+              ? el('button', {
+                  type: 'button',
+                  className: 'ps-autofit-btn',
+                  onClick: function () {
+                    pushUndoSnapshot();
+                    autoFitLayersForDevice(getActiveLayersList(), state.device);
+                    markDirty();
+                    showToast('Auto-fitted layer widths & fonts for ' + state.device + '.');
+                    render();
+                  },
+                }, [icon('wand'), 'Auto-Fit Slide for ' + state.device.charAt(0).toUpperCase() + state.device.slice(1)])
+              : null,
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Left (%)' }),
+                el('input', {
+                  type: 'number',
+                  className: 'ps-input ps-num',
+                  value: Math.round(sBox.x),
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { x: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Top (%)' }),
+                el('input', {
+                  type: 'number',
+                  className: 'ps-input ps-num',
+                  value: Math.round(sBox.y),
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { y: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+            ]),
+            el('div', { className: 'ps-field' }, [
+              el('div', { className: 'ps-section-head' }, [
+                el('span', { className: 'ps-label', text: 'Width Sizing' }),
+                el('span', { className: 'ps-label ps-num', text: formatWidthLabel(sBox) }),
+              ]),
+              el(
+                'div',
+                { className: 'ps-segmented ps-segmented-grid-4', role: 'group', 'aria-label': 'Layer width sizing mode' },
+                [
+                  ['auto', 'Auto'],
+                  ['fixed', 'Fixed'],
+                  ['percent', '%'],
+                  ['range', 'Range'],
+                ].map(function (wm) {
+                  return el('button', {
+                    type: 'button',
+                    className: 'ps-seg-btn' + (sBox.widthMode === wm[0] ? ' is-active' : ''),
+                    text: wm[1],
+                    onClick: function () {
+                      pushUndoSnapshot();
+                      updateLayerBox(selectedLayer, state.device, { widthMode: wm[0] });
+                      markDirty();
+                      render();
+                    },
+                  });
+                })
+              ),
+            ]),
+            widthInputsNode,
+            (selectedLayer.type === 'image' || selectedLayer.type === 'video' || selectedLayer.type === 'shape')
+              ? el('div', { className: 'ps-field' }, [
+                  el('label', { className: 'ps-label', text: 'Height (px · ' + state.device + ')' }),
+                  el('input', {
+                    type: 'number',
+                    min: '2',
+                    max: '800',
+                    className: 'ps-input ps-num',
+                    value: sBox.height !== undefined ? sBox.height : (selectedLayer.type === 'shape' ? 6 : 200),
+                    onInput: function (e) {
+                      updateLayerBox(selectedLayer, state.device, { height: Number(e.target.value) });
+                      markDirty();
+                      render();
+                    },
+                  }),
+                ])
+              : null,
           ]),
-          el('div', { className: 'ps-topbar-group' }, [
-            el('button', {
-              type: 'button',
-              className: 'ps-btn ps-btn-sm',
-              text: selectedLayer.locked ? 'Unlock Layer' : 'Lock Layer',
-              onClick: function () {
-                selectedLayer.locked = !selectedLayer.locked;
-                markDirty();
-                render();
-              },
-            }),
-            el('button', {
-              type: 'button',
-              className: 'ps-btn ps-btn-sm ps-btn-danger',
-              text: 'Delete Layer',
-              onClick: function () {
-                var list = getActiveLayersList();
-                var idx = list.findIndex(function (x) { return x.id === selectedLayer.id; });
-                if (idx >= 0) {
-                  list.splice(idx, 1);
-                  state.selectedLayerId = (list[0] && list[0].id) || null;
-                  markDirty();
-                  render();
-                }
-              },
-            }),
+
+          // Typography & Appearance Section
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('div', { className: 'ps-section-head' }, [
+              el('h4', { className: 'ps-section-title', text: 'Typography & Appearance' }),
+              sBox.isAutoFontSize
+                ? el('span', { style: { fontSize: '10.5px', fontWeight: '600', color: '#2563eb' }, text: 'Auto-scaled' })
+                : null,
+            ]),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Font Size (px)' }),
+                el('input', {
+                  type: 'number',
+                  min: '10',
+                  max: '120',
+                  className: 'ps-input ps-num',
+                  value: sBox.fontSize,
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { fontSize: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Line Height' }),
+                el('input', {
+                  type: 'number',
+                  step: '0.05',
+                  min: '0.9',
+                  max: '2.2',
+                  className: 'ps-input ps-num',
+                  value: sBox.lineHeight,
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { lineHeight: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+            ]),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Font Family' }),
+                el(
+                  'select',
+                  {
+                    className: 'ps-select',
+                    value: (selectedLayer.style && selectedLayer.style.fontFamily) || 'display',
+                    onChange: function (e) {
+                      selectedLayer.style.fontFamily = e.target.value;
+                      markDirty();
+                      render();
+                    },
+                  },
+                  [
+                    ['display', 'Display'],
+                    ['sans', 'Sans'],
+                    ['mono', 'Mono'],
+                  ].map(function (ff) {
+                    return el('option', { value: ff[0], text: ff[1], selected: ((selectedLayer.style && selectedLayer.style.fontFamily) || 'display') === ff[0] });
+                  })
+                ),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Weight' }),
+                el(
+                  'select',
+                  {
+                    className: 'ps-select',
+                    value: String((selectedLayer.style && selectedLayer.style.fontWeight) || 600),
+                    onChange: function (e) {
+                      selectedLayer.style.fontWeight = Number(e.target.value);
+                      markDirty();
+                      render();
+                    },
+                  },
+                  [
+                    ['400', 'Regular 400'],
+                    ['500', 'Medium 500'],
+                    ['600', 'SemiBold 600'],
+                    ['700', 'Bold 700'],
+                    ['800', 'ExtraBold 800'],
+                  ].map(function (fw) {
+                    return el('option', { value: fw[0], text: fw[1], selected: String((selectedLayer.style && selectedLayer.style.fontWeight) || 600) === fw[0] });
+                  })
+                ),
+              ]),
+            ]),
+            el('div', { className: 'ps-field-row-3' }, [
+              el('div', { className: 'ps-field' }, [
+                el('span', { className: 'ps-label', text: 'Align' }),
+                el(
+                  'div',
+                  { className: 'ps-segmented ps-segmented-grid-3', role: 'group', 'aria-label': 'Text alignment' },
+                  [
+                    ['left', 'alignLeft'],
+                    ['center', 'alignCenter'],
+                    ['right', 'alignRight'],
+                  ].map(function (al) {
+                    return el('button', {
+                      type: 'button',
+                      className: 'ps-seg-btn' + (sBox.textAlign === al[0] ? ' is-active' : ''),
+                      style: { padding: '2px' },
+                      'aria-label': 'Align ' + al[0],
+                      onClick: function () {
+                        updateLayerBox(selectedLayer, state.device, { textAlign: al[0] });
+                        markDirty();
+                        render();
+                      },
+                    }, [icon(al[1])]);
+                  })
+                ),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Pad X (px)' }),
+                el('input', {
+                  type: 'number',
+                  min: '0',
+                  max: '96',
+                  className: 'ps-input ps-num',
+                  value: sBox.paddingX,
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { paddingX: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Pad Y (px)' }),
+                el('input', {
+                  type: 'number',
+                  min: '0',
+                  max: '64',
+                  className: 'ps-input ps-num',
+                  value: sBox.paddingY,
+                  onInput: function (e) {
+                    updateLayerBox(selectedLayer, state.device, { paddingY: Number(e.target.value) });
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+            ]),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Text Color' }),
+                el('input', {
+                  type: 'color',
+                  className: 'ps-input',
+                  style: { padding: '2px' },
+                  value: (selectedLayer.style && selectedLayer.style.color && selectedLayer.style.color.charAt(0) === '#') ? selectedLayer.style.color : '#ffffff',
+                  onInput: function (e) {
+                    selectedLayer.style.color = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Fill Color' }),
+                el('input', {
+                  type: 'text',
+                  className: 'ps-input',
+                  value: (selectedLayer.style && selectedLayer.style.backgroundColor) || 'transparent',
+                  onInput: function (e) {
+                    selectedLayer.style.backgroundColor = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+            ]),
+          ]),
+
+          // Layer Animation Section
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('h4', { className: 'ps-section-title', text: 'Layer Animation' }),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Entrance' }),
+              el(
+                'select',
+                {
+                  className: 'ps-select',
+                  value: (selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade',
+                  onChange: function (e) {
+                    selectedLayer.animation.inEffect = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                },
+                ['none', 'fade', 'slideUp', 'slideDown', 'slideLeft', 'slideRight', 'zoomIn', 'revealClip', 'blurIn', 'rotateIn'].map(function (eff) {
+                  return el('option', { value: eff, text: eff, selected: ((selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade') === eff });
+                })
+              ),
+            ]),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Delay (ms)' }),
+                el('input', {
+                  type: 'number',
+                  className: 'ps-input ps-num',
+                  value: (selectedLayer.animation && selectedLayer.animation.delayMs) || 0,
+                  onInput: function (e) {
+                    selectedLayer.animation.delayMs = clamp(e.target.value, 0, 10000);
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Duration (ms)' }),
+                el('input', {
+                  type: 'number',
+                  className: 'ps-input ps-num',
+                  value: (selectedLayer.animation && selectedLayer.animation.durationMs) || 650,
+                  onInput: function (e) {
+                    selectedLayer.animation.durationMs = clamp(e.target.value, 100, 5000);
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+            ]),
           ])
         );
       }
@@ -2685,21 +4015,20 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
 
     var rightSidebar = el('aside', { className: 'ps-sidebar-right', 'aria-label': 'Property inspector' }, [
       el('div', { className: 'ps-tabs', role: 'tablist' }, [
-        ['layer', 'Layer'],
-        ['slide', isOverlayMode ? 'Overlay' : 'Slide'],
-        ['slider', 'Slider'],
+        ['layer', 'Layer', 'layers'],
+        ['slide', isOverlayMode ? 'Overlay' : 'Slide', 'sparkles'],
+        ['slider', 'Slider', 'sliders'],
       ].map(function (t) {
         return el('button', {
           type: 'button',
           role: 'tab',
           'aria-selected': state.inspectorTab === t[0] ? 'true' : 'false',
           className: 'ps-tab' + (state.inspectorTab === t[0] ? ' is-active' : ''),
-          text: t[1],
           onClick: function () {
             state.inspectorTab = t[0];
             render();
           },
-        });
+        }, [icon(t[2]), t[1]]);
       })),
       el('div', { className: 'ps-inspector-body' }, inspectorContent),
     ]);
@@ -2735,13 +4064,14 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     if (!state.previewProject) return null;
     var proj = state.previewProject;
     var slide = proj.slides[state.previewSlideIdx] || proj.slides[0];
-    var maxW = state.previewDevice === 'mobile' ? '375px' : state.previewDevice === 'tablet' ? '720px' : '100%';
-    var h = state.previewDevice === 'mobile' ? proj.mobileHeight || 420 : state.previewDevice === 'tablet' ? proj.tabletHeight || 460 : Math.min(proj.height || 520, 500);
+    var maxW = state.previewDevice === 'mobile' ? '390px' : state.previewDevice === 'tablet' ? '768px' : '100%';
+    var h = state.previewDevice === 'mobile' ? proj.mobileHeight || 460 : state.previewDevice === 'tablet' ? proj.tabletHeight || 500 : Math.min(proj.height || 580, 520);
 
     var prevLayout = resolveProjectLayout(proj);
     var isPrevFullDesktop = prevLayout.mode === 'fullwidth' && state.previewDevice === 'desktop';
     var prevFullRef = Math.max(1600, prevLayout.contentMaxWidth + 240);
     var prevBoxPct = Math.min(88, Math.max(50, Math.round((prevLayout.contentMaxWidth / prevFullRef) * 1000) / 10));
+    var prevScale = state.previewDevice === 'desktop' ? 0.92 : 1;
 
     var stage = el('div', {
       className: 'ps-preview-stage',
@@ -2759,6 +4089,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     (slide.layers || []).forEach(function (l) {
       var box = resolveLayerBox(l, state.previewDevice);
       if (!l.visible || box.hidden) return;
+      var wCss = computeLayerWidthStyle(box, prevScale);
       previewContentBox.appendChild(
         el('div', {
           className: 'ps-preview-layer' + (l.animation && l.animation.inEffect !== 'none' ? ' ps-anim-' + l.animation.inEffect : ''),
@@ -2766,12 +4097,15 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             position: 'absolute',
             left: box.x + '%',
             top: box.y + '%',
-            width: box.width + '%',
+            width: wCss.width,
+            minWidth: wCss.minWidth,
+            maxWidth: wCss.maxWidth,
+            boxSizing: 'border-box',
             zIndex: String(l.zIndex || 2),
             animationDuration: ((l.animation && l.animation.durationMs) || 650) + 'ms',
             animationDelay: ((l.animation && l.animation.delayMs) || 0) + 'ms',
           },
-        }, [buildLayerContentNode(l, box.fontSize, true)])
+        }, [buildLayerContentNode(l, box, prevScale, true)])
       );
     });
     stage.appendChild(previewContentBox);
@@ -2785,6 +4119,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       proj.staticOverlay.layers.forEach(function (ol) {
         var obox = resolveLayerBox(ol, state.previewDevice);
         if (!ol.visible || obox.hidden) return;
+        var owCss = computeLayerWidthStyle(obox, prevScale);
         overlayBox.appendChild(
           el('div', {
             className: 'ps-preview-layer',
@@ -2792,10 +4127,13 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               position: 'absolute',
               left: obox.x + '%',
               top: obox.y + '%',
-              width: obox.width + '%',
+              width: owCss.width,
+              minWidth: owCss.minWidth,
+              maxWidth: owCss.maxWidth,
+              boxSizing: 'border-box',
               zIndex: String(ol.zIndex || 16),
             },
-          }, [buildLayerContentNode(ol, obox.fontSize, true)])
+          }, [buildLayerContentNode(ol, obox, prevScale, true)])
         );
       });
       overlayNode.appendChild(overlayBox);
@@ -2803,34 +4141,36 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     }
 
     return el('div', { className: 'ps-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Live slider preview' }, [
-      el('div', { className: 'ps-modal' }, [
+      el('div', { className: 'ps-modal is-preview-dark' }, [
         el('div', { className: 'ps-modal-head' }, [
-          el('strong', { text: 'Live Preview — ' + proj.name }),
-          el('div', { className: 'ps-topbar-group' }, [
-            ['desktop', 'Desktop'],
-            ['tablet', 'Tablet'],
-            ['mobile', 'Mobile'],
+          el('div', {}, [
+            el('strong', { style: { fontSize: '14px' }, text: proj.name }),
+            el('div', { style: { fontSize: '11.5px', color: '#94a3b8' }, text: 'Slide ' + (state.previewSlideIdx + 1) + ' of ' + proj.slides.length + ' · ' + state.previewDevice }),
+          ]),
+          el('div', { className: 'ps-segmented', role: 'group', 'aria-label': 'Preview device' }, [
+            ['desktop', 'Desktop', 'monitor'],
+            ['tablet', 'Tablet', 'tablet'],
+            ['mobile', 'Mobile', 'smartphone'],
           ].map(function (d) {
             return el('button', {
               type: 'button',
-              className: 'ps-btn ps-btn-sm' + (state.previewDevice === d[0] ? ' ps-btn-active' : ''),
-              text: d[1],
+              className: 'ps-seg-btn' + (state.previewDevice === d[0] ? ' is-active' : ''),
               onClick: function () {
                 state.previewDevice = d[0];
                 render();
               },
-            });
-          }).concat([
-            el('button', {
-              type: 'button',
-              className: 'ps-btn ps-btn-sm',
-              text: 'Close',
-              onClick: function () {
-                closePreviewModal();
-                render();
-              },
-            }),
-          ])),
+            }, [icon(d[2]), d[1]]);
+          })),
+          el('button', {
+            type: 'button',
+            className: 'ps-btn ps-btn-sm',
+            style: { background: '#1e293b', borderColor: '#334155', color: '#f8fafc' },
+            text: 'Close',
+            onClick: function () {
+              closePreviewModal();
+              render();
+            },
+          }),
         ]),
         el('div', { className: 'ps-modal-body' }, [
           stage,
@@ -2839,6 +4179,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 el('button', {
                   type: 'button',
                   className: 'ps-btn ps-btn-sm',
+                  style: { background: '#1e293b', borderColor: '#334155', color: '#f8fafc' },
                   text: '‹ Previous',
                   onClick: function () {
                     state.previewSlideIdx = (state.previewSlideIdx - 1 + proj.slides.length) % proj.slides.length;
@@ -2846,12 +4187,14 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                   },
                 }),
                 el('span', {
-                  className: 'ps-brand-meta ps-num',
+                  className: 'ps-num',
+                  style: { fontSize: '12px', color: '#94a3b8' },
                   text: 'Slide ' + (state.previewSlideIdx + 1) + ' of ' + proj.slides.length,
                 }),
                 el('button', {
                   type: 'button',
                   className: 'ps-btn ps-btn-sm',
+                  style: { background: '#1e293b', borderColor: '#334155', color: '#f8fafc' },
                   text: 'Next ›',
                   onClick: function () {
                     state.previewSlideIdx = (state.previewSlideIdx + 1) % proj.slides.length;
@@ -2952,6 +4295,62 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     ]);
   }
 
+  function renderSyncModal() {
+    if (!state.syncModalOpen) return null;
+    return el('div', { className: 'ps-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sync Studio Bundle' }, [
+      el('div', { className: 'ps-modal ps-modal-sm' }, [
+        el('div', { className: 'ps-modal-head' }, [
+          el('strong', { text: 'Sync Sliders from Studio Plugin Bundle' }),
+          el('button', {
+            type: 'button',
+            className: 'ps-btn ps-btn-sm',
+            text: 'Close',
+            onClick: function () {
+              state.syncModalOpen = false;
+              render();
+            },
+          }),
+        ]),
+        el('div', { className: 'ps-modal-body', style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [
+          el('p', {
+            style: { margin: '0', fontSize: '13px', color: '#475569', lineHeight: '1.5' },
+            text:
+              'Plugin v' +
+              (cfg.version || '${config.version}') +
+              ' contains ' +
+              state.bundledCount +
+              ' slider(s) packaged from ProSliders Studio. You currently have ' +
+              state.sliders.length +
+              ' slider(s) stored in WordPress.',
+          }),
+          el('p', {
+            style: { margin: '0', fontSize: '12.5px', color: '#475569', lineHeight: '1.5' },
+            text: 'Merge Updates updates matching sliders with the latest Studio settings and adds new bundled sliders while preserving sliders created exclusively inside WordPress. Replace All resets WordPress sliders to match the uploaded ZIP bundle exactly.',
+          }),
+          state.syncError
+            ? el('div', { style: { color: '#b91c1c', fontSize: '12.5px', fontWeight: '600' }, text: state.syncError })
+            : null,
+          el('div', { className: 'ps-topbar-group', style: { justifyContent: 'flex-end', marginTop: '4px' } }, [
+            el('button', {
+              type: 'button',
+              className: 'ps-btn ps-btn-danger',
+              disabled: state.syncBusy,
+              text: state.syncBusy ? 'Syncing...' : 'Replace All with Bundle',
+              onClick: function () { handleSyncBundled('replace'); },
+            }),
+            el('button', {
+              type: 'button',
+              className: 'ps-btn ps-btn-primary',
+              disabled: state.syncBusy,
+              text: state.syncBusy ? 'Syncing...' : 'Merge Updates (Recommended)',
+              onClick: function () { handleSyncBundled('merge'); },
+            }),
+          ]),
+        ]),
+      ]),
+    ]);
+  }
+
   function render() {
     var activeFocusKey =
       document.activeElement &&
@@ -2964,8 +4363,10 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var nodes = state.view === 'editor' && state.activeProject ? renderEditor() : renderDashboard();
     var previewModal = renderPreviewModal();
     var importModal = renderImportModal();
+    var syncModal = renderSyncModal();
     if (previewModal) nodes.push(previewModal);
     if (importModal) nodes.push(importModal);
+    if (syncModal) nodes.push(syncModal);
     root.replaceChildren.apply(root, nodes);
 
     if (activeFocusKey) {
@@ -2990,6 +4391,11 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       }
       if (state.importModalOpen) {
         state.importModalOpen = false;
+        render();
+        return;
+      }
+      if (state.syncModalOpen) {
+        state.syncModalOpen = false;
         render();
         return;
       }

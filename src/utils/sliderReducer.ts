@@ -1,7 +1,10 @@
+import type { CSSProperties } from 'react';
 import {
   DEFAULT_SLIDER_LAYOUT,
+  type DeviceLayerOverride,
   type DeviceMode,
   type LayerType,
+  type LayerWidthMode,
   type Slide,
   type SlideLayer,
   type SliderLayoutConfig,
@@ -26,6 +29,11 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function clampLayerPx(value: number | undefined, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.round(clamp(value, min, max));
+}
+
 export function clampContentMaxWidth(px: number): number {
   if (!Number.isFinite(px)) return DEFAULT_SLIDER_LAYOUT.contentMaxWidth;
   return Math.round(clamp(px, 640, 1920));
@@ -45,9 +53,147 @@ export function resolveSliderLayout(
   };
 }
 
+export interface DefaultLayerWidthConfig {
+  widthMode: LayerWidthMode;
+  width: number;
+  fixedWidthPx: number;
+  minWidthPx: number;
+  maxWidthPx: number;
+}
+
+export function getDefaultLayerWidthConfig(type: LayerType): DefaultLayerWidthConfig {
+  switch (type) {
+    case 'button':
+      return {
+        widthMode: 'auto',
+        width: 22,
+        fixedWidthPx: 200,
+        minWidthPx: 140,
+        maxWidthPx: 320,
+      };
+    case 'heading':
+      return {
+        widthMode: 'range',
+        width: 56,
+        fixedWidthPx: 540,
+        minWidthPx: 260,
+        maxWidthPx: 680,
+      };
+    case 'text':
+      return {
+        widthMode: 'range',
+        width: 48,
+        fixedWidthPx: 460,
+        minWidthPx: 240,
+        maxWidthPx: 560,
+      };
+    case 'counter':
+      return {
+        widthMode: 'fixed',
+        width: 24,
+        fixedWidthPx: 240,
+        minWidthPx: 180,
+        maxWidthPx: 340,
+      };
+    case 'progress':
+      return {
+        widthMode: 'range',
+        width: 38,
+        fixedWidthPx: 360,
+        minWidthPx: 220,
+        maxWidthPx: 420,
+      };
+    case 'image':
+      return {
+        widthMode: 'range',
+        width: 36,
+        fixedWidthPx: 380,
+        minWidthPx: 240,
+        maxWidthPx: 480,
+      };
+    case 'video':
+      return {
+        widthMode: 'range',
+        width: 36,
+        fixedWidthPx: 400,
+        minWidthPx: 240,
+        maxWidthPx: 480,
+      };
+    case 'shape':
+    default:
+      return {
+        widthMode: 'fixed',
+        width: 8,
+        fixedWidthPx: 88,
+        minWidthPx: 40,
+        maxWidthPx: 240,
+      };
+  }
+}
+
+export function computeAutoResponsiveFontSize(
+  desktopFontSize: number,
+  layerType: LayerType,
+  device: DeviceMode
+): number {
+  const base = Number.isFinite(desktopFontSize) ? desktopFontSize : 16;
+  if (device === 'desktop') return Math.round(clamp(base, 10, 120));
+
+  if (device === 'tablet') {
+    const ratio = base >= 34 ? 0.82 : base >= 22 ? 0.88 : 0.94;
+    const minFloor =
+      layerType === 'heading' ? 20 : layerType === 'counter' ? 20 : layerType === 'button' ? 13 : 12;
+    return Math.round(clamp(Math.max(minFloor, base * ratio), 11, 96));
+  }
+
+  // mobile
+  const ratio = base >= 40 ? 0.6 : base >= 28 ? 0.68 : base >= 20 ? 0.78 : 0.88;
+  const minFloor =
+    layerType === 'heading' ? 20 : layerType === 'counter' ? 18 : layerType === 'button' ? 13 : 12;
+  const maxCeiling = layerType === 'heading' ? 34 : layerType === 'counter' ? 30 : 28;
+  return Math.round(clamp(Math.min(maxCeiling, Math.max(minFloor, base * ratio)), 11, 72));
+}
+
+export function computeAutoResponsivePadding(
+  desktopPx: number,
+  axis: 'x' | 'y',
+  layerType: LayerType,
+  device: DeviceMode
+): number {
+  const base = Number.isFinite(desktopPx) ? Math.max(0, desktopPx) : 0;
+  if (device === 'desktop' || base === 0) return Math.round(base);
+  const ratio = device === 'tablet' ? 0.9 : 0.78;
+  const scaled = Math.round(base * ratio);
+  if (layerType === 'button') {
+    if (axis === 'y' && base >= 10) return Math.max(10, scaled);
+    if (axis === 'x' && base >= 14) return Math.max(14, scaled);
+  }
+  return Math.max(0, scaled);
+}
+
+export function computeAutoResponsiveHeight(
+  desktopHeight: number | undefined,
+  layerType: LayerType,
+  device: DeviceMode
+): number | undefined {
+  if (typeof desktopHeight !== 'number' || !Number.isFinite(desktopHeight)) return undefined;
+  if (device === 'desktop') return Math.round(desktopHeight);
+  if (layerType === 'shape') {
+    if (desktopHeight <= 12) return Math.round(desktopHeight);
+    return Math.max(8, Math.round(desktopHeight * (device === 'tablet' ? 0.86 : 0.74)));
+  }
+  if (layerType === 'image' || layerType === 'video') {
+    const ratio = device === 'tablet' ? 0.84 : 0.68;
+    const minH = device === 'tablet' ? 140 : 120;
+    return Math.max(minH, Math.round(desktopHeight * ratio));
+  }
+  return Math.round(desktopHeight);
+}
+
 export function createDefaultLayer(type: LayerType, existingCount: number): SlideLayer {
   const id = createId('layer');
   const baseZ = existingCount + 1;
+  const wDefaults = getDefaultLayerWidthConfig(type);
 
   const commonStyle = {
     fontFamily: 'display' as const,
@@ -85,16 +231,28 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         content: 'Crafted for Modern WordPress Sites',
         positioning: 'absolute',
         x: 7,
-        y: 26,
-        width: 52,
+        y: 24,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         zIndex: baseZ,
         locked: false,
         visible: true,
         style: commonStyle,
         animation: baseAnimation,
         responsive: {
-          tablet: { fontSize: 34, width: 65 },
-          mobile: { fontSize: 26, width: 84, x: 8, y: 20 },
+          tablet: { fontSize: 34, widthMode: 'range', width: 68, minWidthPx: 240, maxWidthPx: 540 },
+          mobile: {
+            fontSize: 26,
+            widthMode: 'range',
+            width: 84,
+            minWidthPx: 220,
+            maxWidthPx: 340,
+            x: 8,
+            y: 18,
+          },
         },
       };
     case 'text':
@@ -107,7 +265,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 7,
         y: 48,
-        width: 46,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         zIndex: baseZ,
         locked: false,
         visible: true,
@@ -122,8 +284,16 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'fade', delayMs: 260 },
         responsive: {
-          tablet: { fontSize: 15, width: 62 },
-          mobile: { fontSize: 14, width: 84, x: 8, y: 44 },
+          tablet: { fontSize: 15, widthMode: 'range', width: 62, minWidthPx: 220, maxWidthPx: 480 },
+          mobile: {
+            fontSize: 14,
+            widthMode: 'range',
+            width: 84,
+            minWidthPx: 220,
+            maxWidthPx: 340,
+            x: 8,
+            y: 44,
+          },
         },
       };
     case 'button':
@@ -136,7 +306,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 7,
         y: 68,
-        width: 22,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         zIndex: baseZ,
         locked: false,
         visible: true,
@@ -157,8 +331,8 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'zoomIn', delayMs: 420 },
         responsive: {
-          tablet: { width: 28 },
-          mobile: { width: 52, x: 8, y: 70 },
+          tablet: { widthMode: 'auto', minWidthPx: 140, maxWidthPx: 300 },
+          mobile: { widthMode: 'auto', minWidthPx: 140, maxWidthPx: 280, x: 8, y: 72 },
         },
       };
     case 'counter':
@@ -172,7 +346,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 68,
         y: 66,
-        width: 24,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         zIndex: baseZ,
         locked: false,
         visible: true,
@@ -191,7 +369,8 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'slideUp', delayMs: 520 },
         responsive: {
-          mobile: { x: 8, y: 74, width: 64, fontSize: 26 },
+          tablet: { widthMode: 'fixed', fixedWidthPx: 220, fontSize: 30 },
+          mobile: { x: 8, y: 74, widthMode: 'fixed', fixedWidthPx: 210, fontSize: 24 },
         },
       };
     case 'progress':
@@ -204,7 +383,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 7,
         y: 78,
-        width: 36,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         zIndex: baseZ,
         locked: false,
         visible: true,
@@ -221,7 +404,7 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'revealClip', delayMs: 480 },
         responsive: {
-          mobile: { width: 82, x: 8 },
+          mobile: { widthMode: 'range', width: 84, minWidthPx: 200, maxWidthPx: 340, x: 8 },
         },
       };
     case 'image':
@@ -234,7 +417,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 58,
         y: 20,
-        width: 34,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         height: 240,
         zIndex: baseZ,
         locked: false,
@@ -248,7 +435,8 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'zoomIn', delayMs: 300 },
         responsive: {
-          mobile: { hidden: true },
+          tablet: { height: 200 },
+          mobile: { hidden: true, height: 160 },
         },
       };
     case 'video':
@@ -261,7 +449,11 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         positioning: 'absolute',
         x: 56,
         y: 22,
-        width: 36,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         height: 220,
         zIndex: baseZ,
         locked: false,
@@ -277,7 +469,8 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'fade', delayMs: 360 },
         responsive: {
-          mobile: { x: 8, y: 58, width: 84 },
+          tablet: { height: 190 },
+          mobile: { x: 8, y: 58, widthMode: 'range', width: 84, minWidthPx: 220, maxWidthPx: 340, height: 150 },
         },
       };
     case 'shape':
@@ -289,8 +482,12 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         content: '',
         positioning: 'absolute',
         x: 7,
-        y: 21,
-        width: 8,
+        y: 20,
+        widthMode: wDefaults.widthMode,
+        width: wDefaults.width,
+        fixedWidthPx: wDefaults.fixedWidthPx,
+        minWidthPx: wDefaults.minWidthPx,
+        maxWidthPx: wDefaults.maxWidthPx,
         height: 4,
         zIndex: baseZ,
         locked: false,
@@ -302,7 +499,7 @@ export function createDefaultLayer(type: LayerType, existingCount: number): Slid
         },
         animation: { ...baseAnimation, inEffect: 'revealClip', delayMs: 100 },
         responsive: {
-          mobile: { x: 8, y: 15, width: 16 },
+          mobile: { x: 8, y: 14, widthMode: 'fixed', fixedWidthPx: 64 },
         },
       };
   }
@@ -355,7 +552,11 @@ export function createDefaultStaticOverlay(withStarterLayers = true): StaticOver
     content: 'ATELIER NORD · 2026',
     x: 7,
     y: 7,
+    widthMode: 'auto',
     width: 30,
+    fixedWidthPx: 220,
+    minWidthPx: 140,
+    maxWidthPx: 300,
     zIndex: 1,
     style: {
       fontFamily: 'display',
@@ -383,8 +584,8 @@ export function createDefaultStaticOverlay(withStarterLayers = true): StaticOver
       loopDurationMs: 2400,
     },
     responsive: {
-      tablet: { width: 38 },
-      mobile: { x: 6, y: 6, width: 58, fontSize: 11 },
+      tablet: { widthMode: 'auto', maxWidthPx: 280 },
+      mobile: { x: 6, y: 6, widthMode: 'auto', maxWidthPx: 240, fontSize: 11 },
     },
   };
 
@@ -396,7 +597,11 @@ export function createDefaultStaticOverlay(withStarterLayers = true): StaticOver
     subValue: '#book-tour',
     x: 73,
     y: 7,
+    widthMode: 'auto',
     width: 20,
+    fixedWidthPx: 180,
+    minWidthPx: 140,
+    maxWidthPx: 240,
     zIndex: 2,
     style: {
       fontFamily: 'display',
@@ -424,7 +629,7 @@ export function createDefaultStaticOverlay(withStarterLayers = true): StaticOver
       loopDurationMs: 2400,
     },
     responsive: {
-      tablet: { x: 68, width: 26 },
+      tablet: { x: 68, widthMode: 'auto', maxWidthPx: 220 },
       mobile: { hidden: true },
     },
   };
@@ -483,9 +688,29 @@ export function createBlankProject(name = 'Untitled Slider'): SliderProject {
 export interface ResolvedLayerGeometry {
   x: number;
   y: number;
+  widthMode: LayerWidthMode;
   width: number;
+  fixedWidthPx: number;
+  minWidthPx: number;
+  maxWidthPx: number;
+  height?: number;
   fontSize: number;
+  isAutoFontSize: boolean;
+  lineHeight: number;
+  textAlign: 'left' | 'center' | 'right';
+  paddingX: number;
+  paddingY: number;
   hidden: boolean;
+  hasDeviceOverrides: boolean;
+}
+
+const VALID_WIDTH_MODES: LayerWidthMode[] = ['percent', 'fixed', 'range', 'auto'];
+
+export function normalizeWidthMode(raw: unknown, fallback: LayerWidthMode = 'percent'): LayerWidthMode {
+  if (typeof raw === 'string' && (VALID_WIDTH_MODES as string[]).includes(raw)) {
+    return raw as LayerWidthMode;
+  }
+  return fallback;
 }
 
 export function resolveLayerForDevice(
@@ -494,18 +719,156 @@ export function resolveLayerForDevice(
 ): ResolvedLayerGeometry {
   const override =
     device === 'tablet'
-      ? layer.responsive.tablet
+      ? layer.responsive?.tablet
       : device === 'mobile'
-      ? layer.responsive.mobile
+      ? layer.responsive?.mobile
       : undefined;
 
+  const typeDefaults = getDefaultLayerWidthConfig(layer.type);
+  const desktopMode = normalizeWidthMode(layer.widthMode, 'percent');
+  const widthMode = normalizeWidthMode(override?.widthMode, desktopMode);
+
+  const width = clamp(
+    typeof override?.width === 'number' ? override.width : layer.width,
+    5,
+    100
+  );
+
+  const rawFixed = override?.fixedWidthPx ?? layer.fixedWidthPx ?? typeDefaults.fixedWidthPx;
+  const fixedWidthPx = clampLayerPx(rawFixed, 40, 1600, typeDefaults.fixedWidthPx);
+
+  const rawMin = override?.minWidthPx ?? layer.minWidthPx ?? typeDefaults.minWidthPx;
+  const rawMax = override?.maxWidthPx ?? layer.maxWidthPx ?? typeDefaults.maxWidthPx;
+  const minWidthPx = clampLayerPx(rawMin, 40, 1400, typeDefaults.minWidthPx);
+  const maxWidthPx = Math.max(
+    minWidthPx,
+    clampLayerPx(rawMax, 60, 1600, Math.max(minWidthPx, typeDefaults.maxWidthPx))
+  );
+
+  const hasManualFontSize = device !== 'desktop' && typeof override?.fontSize === 'number';
+  const fontSize =
+    device === 'desktop'
+      ? clampLayerPx(layer.style.fontSize, 10, 120, 16)
+      : hasManualFontSize
+      ? clampLayerPx(override!.fontSize, 10, 120, layer.style.fontSize)
+      : computeAutoResponsiveFontSize(layer.style.fontSize, layer.type, device);
+
+  const lineHeight =
+    typeof override?.lineHeight === 'number' && Number.isFinite(override.lineHeight)
+      ? clamp(override.lineHeight, 0.9, 2.2)
+      : layer.style.lineHeight;
+
+  const textAlign =
+    override?.textAlign === 'left' ||
+    override?.textAlign === 'center' ||
+    override?.textAlign === 'right'
+      ? override.textAlign
+      : layer.style.textAlign;
+
+  const paddingX =
+    typeof override?.paddingX === 'number'
+      ? clampLayerPx(override.paddingX, 0, 96, layer.style.paddingX)
+      : computeAutoResponsivePadding(layer.style.paddingX, 'x', layer.type, device);
+
+  const paddingY =
+    typeof override?.paddingY === 'number'
+      ? clampLayerPx(override.paddingY, 0, 64, layer.style.paddingY)
+      : computeAutoResponsivePadding(layer.style.paddingY, 'y', layer.type, device);
+
+  const height =
+    typeof override?.height === 'number'
+      ? clampLayerPx(override.height, 2, 900, layer.height ?? 160)
+      : computeAutoResponsiveHeight(layer.height, layer.type, device);
+
+  const hasDeviceOverrides =
+    device !== 'desktop' &&
+    Boolean(
+      override &&
+        Object.values(override).some((val) => val !== undefined)
+    );
+
   return {
-    x: override?.x ?? layer.x,
-    y: override?.y ?? layer.y,
-    width: override?.width ?? layer.width,
-    fontSize: override?.fontSize ?? layer.style.fontSize,
+    x: clamp(override?.x ?? layer.x, 0, 95),
+    y: clamp(override?.y ?? layer.y, 0, 92),
+    widthMode,
+    width,
+    fixedWidthPx,
+    minWidthPx,
+    maxWidthPx,
+    height,
+    fontSize,
+    isAutoFontSize: device !== 'desktop' && !hasManualFontSize,
+    lineHeight,
+    textAlign,
+    paddingX,
+    paddingY,
     hidden: !layer.visible || Boolean(override?.hidden),
+    hasDeviceOverrides,
   };
+}
+
+export function computeLayerWidthCss(
+  geo: Pick<ResolvedLayerGeometry, 'x' | 'widthMode' | 'width' | 'fixedWidthPx' | 'minWidthPx' | 'maxWidthPx'>,
+  scaleRatio = 1
+): Pick<CSSProperties, 'width' | 'minWidth' | 'maxWidth' | 'boxSizing'> {
+  const safeRatio = Number.isFinite(scaleRatio) ? clamp(scaleRatio, 0.35, 1.5) : 1;
+  const safeLeft = Math.round(clamp(geo.x, 0, 92) * 10) / 10;
+  const availableMax = safeLeft > 0 ? `calc(100% - ${safeLeft}%)` : '100%';
+
+  if (geo.widthMode === 'auto') {
+    const minPx = Math.round(geo.minWidthPx * safeRatio);
+    const maxPx = Math.max(minPx, Math.round(geo.maxWidthPx * safeRatio));
+    return {
+      width: 'fit-content',
+      minWidth: geo.minWidthPx > 0 ? `min(${availableMax}, ${minPx}px)` : undefined,
+      maxWidth: geo.maxWidthPx > 0 ? `min(${availableMax}, ${maxPx}px)` : availableMax,
+      boxSizing: 'border-box',
+    };
+  }
+
+  if (geo.widthMode === 'fixed') {
+    const px = Math.max(24, Math.round(geo.fixedWidthPx * safeRatio));
+    return {
+      width: `min(${availableMax}, ${px}px)`,
+      maxWidth: availableMax,
+      boxSizing: 'border-box',
+    };
+  }
+
+  if (geo.widthMode === 'range') {
+    const minPx = Math.max(24, Math.round(geo.minWidthPx * safeRatio));
+    const maxPx = Math.max(minPx, Math.round(geo.maxWidthPx * safeRatio));
+    const pct = Math.round(clamp(geo.width, 5, 100) * 10) / 10;
+    return {
+      width: `clamp(${minPx}px, ${pct}%, ${maxPx}px)`,
+      maxWidth: availableMax,
+      boxSizing: 'border-box',
+    };
+  }
+
+  // 'percent' (legacy & explicit percentage)
+  const pct = Math.round(clamp(geo.width, 5, 100) * 10) / 10;
+  return {
+    width: `min(${availableMax}, ${pct}%)`,
+    maxWidth: availableMax,
+    boxSizing: 'border-box',
+  };
+}
+
+export function formatLayerWidthLabel(
+  geo: Pick<ResolvedLayerGeometry, 'widthMode' | 'width' | 'fixedWidthPx' | 'minWidthPx' | 'maxWidthPx'>
+): string {
+  switch (geo.widthMode) {
+    case 'auto':
+      return 'Auto';
+    case 'fixed':
+      return `${Math.round(geo.fixedWidthPx)}px`;
+    case 'range':
+      return `${Math.round(geo.minWidthPx)}–${Math.round(geo.maxWidthPx)}px`;
+    case 'percent':
+    default:
+      return `${Math.round(geo.width)}%`;
+  }
 }
 
 export function updateLayerPositionForDevice(
@@ -539,7 +902,7 @@ export function updateLayerWidthForDevice(
   device: DeviceMode,
   nextWidth: number
 ): SlideLayer {
-  const clampedW = Math.round(clamp(nextWidth, 6, 96) * 10) / 10;
+  const clampedW = Math.round(clamp(nextWidth, 5, 100) * 10) / 10;
   if (device === 'desktop') {
     return { ...layer, width: clampedW };
   }
@@ -553,6 +916,205 @@ export function updateLayerWidthForDevice(
       },
     },
   };
+}
+
+export interface LayerWidthPatch {
+  widthMode?: LayerWidthMode;
+  width?: number;
+  fixedWidthPx?: number;
+  minWidthPx?: number;
+  maxWidthPx?: number;
+}
+
+export function updateLayerWidthConfigForDevice(
+  layer: SlideLayer,
+  device: DeviceMode,
+  patch: LayerWidthPatch
+): SlideLayer {
+  const current = resolveLayerForDevice(layer, device);
+  const nextMode = patch.widthMode ?? current.widthMode;
+  const nextWidth =
+    patch.width !== undefined
+      ? Math.round(clamp(patch.width, 5, 100) * 10) / 10
+      : current.width;
+  const nextFixed =
+    patch.fixedWidthPx !== undefined
+      ? clampLayerPx(patch.fixedWidthPx, 40, 1600, current.fixedWidthPx)
+      : current.fixedWidthPx;
+
+  let nextMin =
+    patch.minWidthPx !== undefined
+      ? clampLayerPx(patch.minWidthPx, 40, 1400, current.minWidthPx)
+      : current.minWidthPx;
+  let nextMax =
+    patch.maxWidthPx !== undefined
+      ? clampLayerPx(patch.maxWidthPx, 60, 1600, current.maxWidthPx)
+      : current.maxWidthPx;
+
+  if (patch.minWidthPx !== undefined && nextMin > nextMax) {
+    nextMax = Math.min(1600, nextMin);
+  } else if (patch.maxWidthPx !== undefined && nextMax < nextMin) {
+    nextMin = Math.max(40, nextMax);
+  }
+
+  if (device === 'desktop') {
+    return {
+      ...layer,
+      widthMode: nextMode,
+      width: nextWidth,
+      fixedWidthPx: nextFixed,
+      minWidthPx: nextMin,
+      maxWidthPx: nextMax,
+    };
+  }
+
+  const nextOverride: DeviceLayerOverride = {
+    ...layer.responsive[device],
+  };
+  if (patch.widthMode !== undefined) {
+    nextOverride.widthMode = nextMode;
+    if (nextMode === 'fixed' && nextOverride.fixedWidthPx === undefined) {
+      nextOverride.fixedWidthPx = nextFixed;
+    }
+    if ((nextMode === 'range' || nextMode === 'auto') && nextOverride.minWidthPx === undefined) {
+      nextOverride.minWidthPx = nextMin;
+      nextOverride.maxWidthPx = nextMax;
+    }
+  }
+  if (patch.width !== undefined) nextOverride.width = nextWidth;
+  if (patch.fixedWidthPx !== undefined) nextOverride.fixedWidthPx = nextFixed;
+  if (patch.minWidthPx !== undefined || patch.maxWidthPx !== undefined) {
+    nextOverride.minWidthPx = nextMin;
+    nextOverride.maxWidthPx = nextMax;
+  }
+
+  return {
+    ...layer,
+    responsive: {
+      ...layer.responsive,
+      [device]: nextOverride,
+    },
+  };
+}
+
+export function resetLayerDeviceOverrides(
+  layer: SlideLayer,
+  device: DeviceMode
+): SlideLayer {
+  if (device === 'desktop') return layer;
+  const nextResponsive = { ...layer.responsive };
+  delete nextResponsive[device];
+  return {
+    ...layer,
+    responsive: nextResponsive,
+  };
+}
+
+export function autoFitSlideLayersForDevice(
+  layers: SlideLayer[],
+  device: 'tablet' | 'mobile'
+): SlideLayer[] {
+  const isMobile = device === 'mobile';
+  const sorted = layers
+    .slice()
+    .sort((a, b) => a.y - b.y || a.zIndex - b.zIndex);
+
+  let cursorY = isMobile ? 12 : 16;
+  const updates = new Map<string, DeviceLayerOverride>();
+
+  for (const layer of sorted) {
+    const existing = layer.responsive?.[device];
+    if (!layer.visible || existing?.hidden) continue;
+
+    const autoFont = computeAutoResponsiveFontSize(layer.style.fontSize, layer.type, device);
+    const padX = computeAutoResponsivePadding(layer.style.paddingX, 'x', layer.type, device);
+    const padY = computeAutoResponsivePadding(layer.style.paddingY, 'y', layer.type, device);
+
+    let override: DeviceLayerOverride = {
+      ...existing,
+      x: isMobile ? 7 : Math.min(layer.x, 10),
+      y: Math.min(84, Math.round(cursorY)),
+      fontSize: autoFont,
+      paddingX: padX,
+      paddingY: padY,
+    };
+
+    if (layer.type === 'button') {
+      override = {
+        ...override,
+        widthMode: 'auto',
+        minWidthPx: 140,
+        maxWidthPx: isMobile ? 280 : 320,
+      };
+      cursorY += isMobile ? 15 : 13;
+    } else if (layer.type === 'heading') {
+      override = {
+        ...override,
+        widthMode: 'range',
+        width: isMobile ? 86 : 74,
+        minWidthPx: isMobile ? 220 : 260,
+        maxWidthPx: isMobile ? 340 : 560,
+        lineHeight: Math.min(1.22, layer.style.lineHeight),
+      };
+      cursorY += isMobile ? 22 : 19;
+    } else if (layer.type === 'text') {
+      override = {
+        ...override,
+        widthMode: 'range',
+        width: isMobile ? 86 : 68,
+        minWidthPx: isMobile ? 220 : 240,
+        maxWidthPx: isMobile ? 340 : 500,
+      };
+      cursorY += isMobile ? 20 : 17;
+    } else if (layer.type === 'shape') {
+      override = {
+        ...override,
+        widthMode: 'fixed',
+        fixedWidthPx: isMobile ? 64 : 80,
+      };
+      cursorY += 7;
+    } else if (layer.type === 'counter') {
+      override = {
+        ...override,
+        widthMode: 'fixed',
+        fixedWidthPx: isMobile ? 200 : 220,
+      };
+      cursorY += isMobile ? 18 : 16;
+    } else if (layer.type === 'progress') {
+      override = {
+        ...override,
+        widthMode: 'range',
+        width: isMobile ? 86 : 64,
+        minWidthPx: isMobile ? 200 : 240,
+        maxWidthPx: isMobile ? 340 : 440,
+      };
+      cursorY += 14;
+    } else {
+      override = {
+        ...override,
+        widthMode: 'range',
+        width: isMobile ? 86 : 48,
+        minWidthPx: isMobile ? 220 : 240,
+        maxWidthPx: isMobile ? 340 : 420,
+        height: computeAutoResponsiveHeight(layer.height, layer.type, device),
+      };
+      cursorY += 24;
+    }
+
+    updates.set(layer.id, override);
+  }
+
+  return layers.map((layer) => {
+    const nextOverride = updates.get(layer.id);
+    if (!nextOverride) return layer;
+    return {
+      ...layer,
+      responsive: {
+        ...layer.responsive,
+        [device]: nextOverride,
+      },
+    };
+  });
 }
 
 export function reorderArray<T>(list: T[], fromIndex: number, toIndex: number): T[] {

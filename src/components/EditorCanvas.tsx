@@ -8,10 +8,12 @@ import type {
   StaticOverlayConfig,
 } from '../types/slider';
 import {
+  computeLayerWidthCss,
+  formatLayerWidthLabel,
   resolveLayerForDevice,
   resolveSliderLayout,
   updateLayerPositionForDevice,
-  updateLayerWidthForDevice,
+  updateLayerWidthConfigForDevice,
 } from '../utils/sliderReducer';
 import {
   getInAnimationName,
@@ -130,6 +132,24 @@ export function EditorCanvas({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedLayerId, editableLayers, device, onUpdateLayer, onDeleteLayer]);
 
+  const stageWidthStyle =
+    device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
+  const baselineWidth =
+    device === 'mobile'
+      ? 390
+      : device === 'tablet'
+      ? 768
+      : isFullWidthDesktop
+      ? layout.contentMaxWidth
+      : project.width;
+  const fontScaleRatio = Math.min(1, Math.max(0.58, stageWidthPx / baselineWidth));
+  const stageHeightPx =
+    device === 'mobile'
+      ? Math.min(project.mobileHeight, 440)
+      : device === 'tablet'
+      ? Math.min(project.tabletHeight, 440)
+      : Math.min(project.height, 455);
+
   const startDrag = (e: React.PointerEvent, layer: SlideLayer) => {
     e.stopPropagation();
     onSelectLayer(layer.id);
@@ -137,6 +157,8 @@ export function EditorCanvas({
     if (layer.locked || !measureEl) return;
 
     const rect = measureEl.getBoundingClientRect();
+    const layerRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const renderedWidthPct = rect.width > 0 ? (layerRect.width / rect.width) * 100 : layer.width;
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
     const startClientY = e.clientY;
@@ -149,10 +171,10 @@ export function EditorCanvas({
       let nextY = startGeo.y + dyPct;
 
       // Soft snap to center or 7% editorial margin
-      const centerX = nextX + startGeo.width / 2;
+      const centerX = nextX + renderedWidthPct / 2;
       const snapCenterX = Math.abs(centerX - 50) < 1.5;
       const snapCenterY = Math.abs(nextY - 46) < 1.5;
-      if (snapCenterX) nextX = 50 - startGeo.width / 2;
+      if (snapCenterX) nextX = 50 - renderedWidthPct / 2;
       if (Math.abs(nextX - 7) < 1.2) nextX = 7;
 
       setSnapGuides({ x: snapCenterX, y: snapCenterY });
@@ -175,12 +197,42 @@ export function EditorCanvas({
     if (layer.locked || !measureEl) return;
 
     const rect = measureEl.getBoundingClientRect();
+    const parentLayerEl = (e.currentTarget as HTMLElement).parentElement;
+    const startPixelWidth = parentLayerEl ? parentLayerEl.getBoundingClientRect().width : 200;
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
 
     const handleMove = (moveEvent: PointerEvent) => {
-      const dxPct = ((moveEvent.clientX - startClientX) / rect.width) * 100;
-      onUpdateLayer(updateLayerWidthForDevice(layer, device, startGeo.width + dxPct));
+      const dxPx = moveEvent.clientX - startClientX;
+      const dxPct = rect.width > 0 ? (dxPx / rect.width) * 100 : 0;
+
+      if (startGeo.widthMode === 'fixed' || startGeo.widthMode === 'auto') {
+        const nextPx = Math.round((startPixelWidth + dxPx) / fontScaleRatio);
+        onUpdateLayer(
+          updateLayerWidthConfigForDevice(layer, device, {
+            widthMode: 'fixed',
+            fixedWidthPx: nextPx,
+          })
+        );
+      } else if (startGeo.widthMode === 'range') {
+        const nextPct = Math.round((startGeo.width + dxPct) * 10) / 10;
+        const targetUnscaledPx = Math.round((startPixelWidth + dxPx) / fontScaleRatio);
+        const patch: { width: number; minWidthPx?: number; maxWidthPx?: number } = {
+          width: nextPct,
+        };
+        if (targetUnscaledPx > startGeo.maxWidthPx) {
+          patch.maxWidthPx = targetUnscaledPx;
+        } else if (targetUnscaledPx < startGeo.minWidthPx) {
+          patch.minWidthPx = targetUnscaledPx;
+        }
+        onUpdateLayer(updateLayerWidthConfigForDevice(layer, device, patch));
+      } else {
+        onUpdateLayer(
+          updateLayerWidthConfigForDevice(layer, device, {
+            width: startGeo.width + dxPct,
+          })
+        );
+      }
     };
 
     const handleUp = () => {
@@ -191,24 +243,6 @@ export function EditorCanvas({
     window.addEventListener('pointermove', handleMove);
     window.addEventListener('pointerup', handleUp);
   };
-
-  const stageWidthStyle =
-    device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
-  const baselineWidth =
-    device === 'mobile'
-      ? 390
-      : device === 'tablet'
-      ? 768
-      : isFullWidthDesktop
-      ? layout.contentMaxWidth
-      : project.width;
-  const fontScaleRatio = Math.min(1, Math.max(0.62, stageWidthPx / baselineWidth));
-  const stageHeightPx =
-    device === 'mobile'
-      ? Math.min(project.mobileHeight, 440)
-      : device === 'tablet'
-      ? Math.min(project.tabletHeight, 440)
-      : Math.min(project.height, 455);
 
   const kbAnim =
     playKey > 0 && !isEditingStaticOverlay
@@ -223,6 +257,7 @@ export function EditorCanvas({
     const geo = resolveLayerForDevice(layer, device);
     if (geo.hidden) return null;
 
+    const widthCss = computeLayerWidthCss(geo, fontScaleRatio);
     const isSelected = layer.id === selectedLayerId;
     const inAnimName = playKey > 0 ? getInAnimationName(layer.animation.inEffect) : 'none';
     const loopAnimName = playKey > 0 ? getLoopAnimationName(layer.animation.loopEffect) : 'none';
@@ -251,6 +286,7 @@ export function EditorCanvas({
       <div
         key={`${layer.id}-${playKey}`}
         data-testid={`canvas-layer-${layer.id}`}
+        data-width-mode={geo.widthMode}
         onPointerDown={(e) => startDrag(e, layer)}
         onClick={(e) => {
           e.stopPropagation();
@@ -266,7 +302,7 @@ export function EditorCanvas({
         style={{
           left: `${geo.x}%`,
           top: `${geo.y}%`,
-          width: `${geo.width}%`,
+          ...widthCss,
           zIndex: baseZIndex + layer.zIndex,
           animation: animList.length > 0 ? animList.join(', ') : undefined,
         }}
@@ -274,16 +310,27 @@ export function EditorCanvas({
         <LayerVisualContent
           layer={layer}
           resolvedFontSize={Math.max(11, Math.round(geo.fontSize * fontScaleRatio))}
+          resolvedLineHeight={geo.lineHeight}
+          resolvedTextAlign={geo.textAlign}
+          resolvedPaddingX={Math.round(geo.paddingX * fontScaleRatio)}
+          resolvedPaddingY={Math.round(geo.paddingY * fontScaleRatio)}
+          resolvedHeight={
+            geo.height !== undefined
+              ? layer.type === 'shape' && geo.height <= 12
+                ? geo.height
+                : Math.max(20, Math.round(geo.height * fontScaleRatio))
+              : undefined
+          }
           playKey={playKey}
         />
 
         {isSelected && (
           <>
             <span
-              className={`pointer-events-none absolute -top-6 left-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-white whitespace-nowrap shadow-sm ${badgeClass}`}
+              className={`pointer-events-none absolute -top-6 left-0 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-white whitespace-nowrap shadow-sm tabular-nums ${badgeClass}`}
             >
               {layer.locked && <Lock className="h-2.5 w-2.5" />}
-              {layer.name} · {Math.round(geo.x)}%, {Math.round(geo.y)}%
+              {layer.name} · {formatLayerWidthLabel(geo)} · {geo.fontSize}px
             </span>
             {!layer.locked && (
               <button
@@ -307,6 +354,7 @@ export function EditorCanvas({
   ) => {
     const geo = resolveLayerForDevice(layer, device);
     if (geo.hidden) return null;
+    const widthCss = computeLayerWidthCss(geo, fontScaleRatio);
 
     return (
       <div
@@ -318,13 +366,24 @@ export function EditorCanvas({
         style={{
           left: `${geo.x}%`,
           top: `${geo.y}%`,
-          width: `${geo.width}%`,
+          ...widthCss,
           zIndex: baseZIndex + layer.zIndex,
         }}
       >
         <LayerVisualContent
           layer={layer}
           resolvedFontSize={Math.max(11, Math.round(geo.fontSize * fontScaleRatio))}
+          resolvedLineHeight={geo.lineHeight}
+          resolvedTextAlign={geo.textAlign}
+          resolvedPaddingX={Math.round(geo.paddingX * fontScaleRatio)}
+          resolvedPaddingY={Math.round(geo.paddingY * fontScaleRatio)}
+          resolvedHeight={
+            geo.height !== undefined
+              ? layer.type === 'shape' && geo.height <= 12
+                ? geo.height
+                : Math.max(20, Math.round(geo.height * fontScaleRatio))
+              : undefined
+          }
           playKey={0}
         />
       </div>

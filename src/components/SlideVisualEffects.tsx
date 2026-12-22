@@ -235,11 +235,21 @@ export function AnimatedCounterValue({
 export function LayerVisualContent({
   layer,
   resolvedFontSize,
+  resolvedLineHeight,
+  resolvedTextAlign,
+  resolvedPaddingX,
+  resolvedPaddingY,
+  resolvedHeight,
   playKey,
   isInteractivePreview = false,
 }: {
   layer: SlideLayer;
   resolvedFontSize: number;
+  resolvedLineHeight?: number;
+  resolvedTextAlign?: 'left' | 'center' | 'right';
+  resolvedPaddingX?: number;
+  resolvedPaddingY?: number;
+  resolvedHeight?: number;
   playKey: number;
   isInteractivePreview?: boolean;
 }) {
@@ -263,6 +273,12 @@ export function LayerVisualContent({
       ? 'shadow-md'
       : '';
 
+  const padX = resolvedPaddingX ?? layer.style.paddingX;
+  const padY = resolvedPaddingY ?? layer.style.paddingY;
+  const lineHeight = resolvedLineHeight ?? layer.style.lineHeight;
+  const textAlign = resolvedTextAlign ?? layer.style.textAlign;
+  const effectiveHeight = resolvedHeight ?? layer.height;
+
   const baseBoxStyle: React.CSSProperties = {
     color: layer.style.color,
     backgroundColor: layer.style.backgroundColor,
@@ -270,16 +286,19 @@ export function LayerVisualContent({
     borderWidth: layer.style.borderWidth > 0 ? `${layer.style.borderWidth}px` : undefined,
     borderStyle: layer.style.borderWidth > 0 ? 'solid' : undefined,
     borderRadius: `${layer.style.borderRadius}px`,
-    paddingLeft: `${layer.style.paddingX}px`,
-    paddingRight: `${layer.style.paddingX}px`,
-    paddingTop: `${layer.style.paddingY}px`,
-    paddingBottom: `${layer.style.paddingY}px`,
+    paddingLeft: `${padX}px`,
+    paddingRight: `${padX}px`,
+    paddingTop: `${padY}px`,
+    paddingBottom: `${padY}px`,
     fontSize: `${resolvedFontSize}px`,
     fontWeight: layer.style.fontWeight,
-    lineHeight: layer.style.lineHeight,
+    lineHeight,
     letterSpacing: `${layer.style.letterSpacing}em`,
-    textAlign: layer.style.textAlign,
+    textAlign,
     opacity: layer.style.opacity,
+    maxWidth: '100%',
+    boxSizing: 'border-box',
+    overflowWrap: 'break-word',
   };
 
   if (layer.type === 'shape') {
@@ -288,7 +307,7 @@ export function LayerVisualContent({
         className={`w-full ${shadowClass}`}
         style={{
           ...baseBoxStyle,
-          height: `${layer.height ?? 6}px`,
+          height: `${effectiveHeight ?? 6}px`,
         }}
       />
     );
@@ -296,8 +315,17 @@ export function LayerVisualContent({
 
   if (layer.type === 'button') {
     const content = (
-      <span className="inline-block w-full truncate">{layer.content || 'Button'}</span>
+      <span className="inline-block max-w-full leading-snug">{layer.content || 'Button'}</span>
     );
+    const btnStyle: React.CSSProperties = {
+      ...baseBoxStyle,
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent:
+        textAlign === 'left' ? 'flex-start' : textAlign === 'right' ? 'flex-end' : 'center',
+      width: '100%',
+      minHeight: '40px',
+    };
     if (isInteractivePreview && layer.subValue) {
       return (
         <a
@@ -307,15 +335,15 @@ export function LayerVisualContent({
               e.preventDefault();
             }
           }}
-          className={`block w-full whitespace-nowrap transition-transform duration-150 hover:scale-[1.02] ${fontClass} ${shadowClass}`}
-          style={baseBoxStyle}
+          className={`transition-transform duration-150 hover:scale-[1.02] ${fontClass} ${shadowClass}`}
+          style={btnStyle}
         >
           {content}
         </a>
       );
     }
     return (
-      <div className={`w-full whitespace-nowrap ${fontClass} ${shadowClass}`} style={baseBoxStyle}>
+      <div className={`${fontClass} ${shadowClass}`} style={btnStyle}>
         {content}
       </div>
     );
@@ -332,8 +360,8 @@ export function LayerVisualContent({
           />
         </div>
         <div
-          className="mt-1.5 font-[var(--font-sans)] text-xs font-medium opacity-80"
-          style={{ fontSize: `${Math.max(11, Math.round(resolvedFontSize * 0.36))}px` }}
+          className="mt-1.5 font-[var(--font-sans)] text-xs font-medium opacity-80 leading-snug"
+          style={{ fontSize: `${Math.max(11, Math.round(resolvedFontSize * 0.38))}px` }}
         >
           {layer.content}
         </div>
@@ -351,6 +379,7 @@ export function LayerVisualContent({
             color: layer.style.color,
             fontSize: `${Math.max(12, resolvedFontSize)}px`,
             fontWeight: layer.style.fontWeight,
+            lineHeight,
           }}
         >
           <span className="truncate">{layer.content}</span>
@@ -381,7 +410,7 @@ export function LayerVisualContent({
           borderColor: layer.style.borderColor,
           borderWidth: layer.style.borderWidth > 0 ? `${layer.style.borderWidth}px` : undefined,
           borderStyle: layer.style.borderWidth > 0 ? 'solid' : undefined,
-          height: `${layer.height ?? 200}px`,
+          height: `${effectiveHeight ?? 200}px`,
           opacity: layer.style.opacity,
         }}
       >
@@ -409,7 +438,7 @@ export function LayerVisualContent({
         className={`flex w-full flex-col items-center justify-center gap-2.5 overflow-hidden bg-slate-900/85 text-white ${shadowClass}`}
         style={{
           ...baseBoxStyle,
-          height: `${layer.height ?? 200}px`,
+          height: `${effectiveHeight ?? 200}px`,
         }}
       >
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15 backdrop-blur-sm">

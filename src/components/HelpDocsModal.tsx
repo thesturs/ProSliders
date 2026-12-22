@@ -85,8 +85,20 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                 <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
                   <li>
                     Switch between <strong>Desktop</strong>, <strong>Tablet</strong>, and{' '}
-                    <strong>Mobile</strong> in the Editor toolbar to customize per-device layout,
-                    font sizing, and visibility without breaking desktop geometry.
+                    <strong>Mobile</strong> in the Editor toolbar to customize per-device position,
+                    width sizing, font size, line height, alignment, padding, and visibility without
+                    breaking desktop geometry. Unset Tablet and Mobile font sizes, padding, and
+                    media heights automatically scale proportionally so every slide stays readable
+                    across phones and tablets—or click <strong>Auto-Fit Slide</strong> in the
+                    Inspector to arrange all layers for the active screen size in one click.
+                  </li>
+                  <li>
+                    Choose from four per-device <strong>Width Sizing</strong> modes in the Layer
+                    Inspector—<strong>Auto</strong> (content-sized with min/max bounds),{' '}
+                    <strong>Fixed (px)</strong>, <strong>Percent (%)</strong>, and{' '}
+                    <strong>Min–Max Range</strong> (<code className="font-mono text-xs">clamp()</code>
+                    )—with smart defaults per layer type and automatic edge-safe clamping so layers
+                    never clip past the slide boundary.
                   </li>
                   <li>
                     Drag layers directly on the canvas, resize widths with the right-edge handle,
@@ -173,7 +185,7 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
             {section === 'wordpress' && (
               <>
                 <h3 className="text-base font-bold text-slate-900">
-                  Installing & Opening the Editor on WordPress {WP_TESTED_UP_TO}+
+                  Installing &amp; Upgrading on WordPress {WP_TESTED_UP_TO}+
                 </h3>
                 <ol className="list-decimal space-y-2.5 pl-5 text-xs sm:text-sm text-slate-600">
                   <li>
@@ -185,26 +197,34 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                     In your WordPress dashboard, go to{' '}
                     <strong>Plugins → Add New → Upload Plugin</strong>, upload the downloaded{' '}
                     <code className="font-mono text-xs">.zip</code> file, and click{' '}
-                    <strong>Activate</strong>.
+                    <strong>Activate</strong> (or <strong>Replace current with uploaded</strong>{' '}
+                    when upgrading an older install).
+                  </li>
+                  <li>
+                    <strong>Automatic Upgrade Sync:</strong> When replacing an older version,
+                    ProSliders v{WP_PLUGIN_VERSION} automatically detects the new version or Studio
+                    bundle hash, migrates existing sliders with new settings, merges updated Studio
+                    sliders while keeping WordPress-only sliders intact, and automatically
+                    cache-busts Admin, Gutenberg, and Frontend assets.
                   </li>
                   <li>
                     Click <strong>ProSliders</strong> in the WordPress Admin left sidebar
-                    (available to Administrators) to open the Slider Projects dashboard, then click{' '}
-                    <strong>Open Builder</strong> on any slider—or create a new slider or click{' '}
-                    <strong>Import .ss3</strong> directly inside WordPress.
-                  </li>
-                  <li>
-                    Inside the WordPress Admin builder, use the <strong>Full-Screen</strong> button
-                    for distraction-free editing, click{' '}
-                    <strong>Choose from WordPress Media Library</strong> on slide backgrounds or
-                    image layers, preview across devices, and click <strong>Save Slider</strong>.
+                    (Administrators only) to confirm <strong>v{WP_PLUGIN_VERSION}</strong> is
+                    active. The built-in WordPress Admin Builder mirrors ProSliders Studio&apos;s
+                    3-pane layout, segmented device switcher, 4-mode layer width controls,
+                    responsive typography overrides, Undo/Redo, and dark responsive Live Preview.
+                    Use <strong>Sync Studio Bundle</strong> anytime to manually{' '}
+                    <em>Merge Updates</em> or <em>Replace All</em> from the uploaded ZIP, click{' '}
+                    <strong>Open Builder</strong> to edit or pick WordPress Media Library images,
+                    and click <strong>Save Slider</strong>.
                   </li>
                   <li>
                     Insert the <strong>ProSliders</strong> Gutenberg block in any post or page to
-                    see an interactive live preview (complete with slide switching, Static Overlay,
-                    Wide/Full alignment, per-block <strong>Layout &amp; Content Width</strong> and
-                    responsive height overrides in the right Inspector, and an{' '}
-                    <strong>Edit Slider</strong> toolbar shortcut)—or paste{' '}
+                    see an interactive container-aware live preview with matching layer width modes
+                    and responsive font scaling, the open-by-default{' '}
+                    <strong>Layout &amp; Content Width</strong> panel (including theme-independent{' '}
+                    <strong>Block Layout Mode</strong> for Full Width or Boxed layouts), responsive
+                    height overrides, and an <strong>Edit Slider</strong> toolbar shortcut—or paste{' '}
                     <code className="font-mono text-xs">[prosliders alias="..."]</code> into
                     Elementor, Divi, Bricks, or classic pages.
                   </li>

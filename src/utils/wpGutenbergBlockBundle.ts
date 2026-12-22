@@ -53,6 +53,11 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
 .ps-gutenberg-layer {
   position: absolute;
   line-height: 1.25;
+  margin: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .ps-gutenberg-static-overlay {
@@ -227,6 +232,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
   var useEffect = wp.element.useEffect;
   var useState = wp.element.useState;
   var useCallback = wp.element.useCallback;
+  var useRef = wp.element.useRef;
 
   var useBlockProps = wp.blockEditor.useBlockProps || function (extra) { return extra || {}; };
   var BlockControls = wp.blockEditor.BlockControls;
@@ -309,28 +315,147 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
     return { background: 'rgba(15, 23, 42, ' + op + ')' };
   }
 
-  function renderPreviewLayer(layer, keyPrefix) {
-    if (!layer || !layer.visible) return null;
+  var FONT_FAMILIES = {
+    sans: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+    serif: "Georgia, 'Times New Roman', serif",
+    mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+    display: "'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif",
+  };
+
+  function clampPx(val, min, max, fallback) {
+    var n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.min(max, Math.max(min, n)));
+  }
+
+  function getDefaultWidthConfig(type, legacyWidth) {
+    var pct = typeof legacyWidth === 'number' && Number.isFinite(legacyWidth) ? legacyWidth : 40;
+    if (type === 'button') return { widthMode: 'auto', width: pct || 22, fixedWidthPx: 190, minWidthPx: 132, maxWidthPx: 320 };
+    if (type === 'heading') return { widthMode: 'range', width: pct || 58, fixedWidthPx: 540, minWidthPx: 220, maxWidthPx: 720 };
+    if (type === 'text') return { widthMode: 'range', width: pct || 50, fixedWidthPx: 460, minWidthPx: 200, maxWidthPx: 620 };
+    if (type === 'image' || type === 'video') return { widthMode: 'range', width: pct || 38, fixedWidthPx: 360, minWidthPx: 180, maxWidthPx: 560 };
+    if (type === 'progress') return { widthMode: 'range', width: pct || 42, fixedWidthPx: 360, minWidthPx: 180, maxWidthPx: 540 };
+    if (type === 'counter') return { widthMode: 'fixed', width: pct || 20, fixedWidthPx: 180, minWidthPx: 120, maxWidthPx: 280 };
+    if (type === 'shape') return { widthMode: 'fixed', width: pct || 22, fixedWidthPx: 220, minWidthPx: 80, maxWidthPx: 480 };
+    return { widthMode: 'percent', width: pct, fixedWidthPx: 320, minWidthPx: 160, maxWidthPx: 640 };
+  }
+
+  function computeAutoFontSize(baseSize, type, device) {
+    var base = Math.max(10, Number(baseSize) || 16);
+    if (device === 'desktop') return Math.round(base);
+    if (device === 'tablet') {
+      var tRatio = base >= 34 ? 0.82 : base >= 22 ? 0.88 : 0.94;
+      var tScaled = Math.round(base * tRatio);
+      var tFloor = type === 'heading' || type === 'counter' ? 20 : type === 'button' ? 13 : 12;
+      return Math.max(tFloor, Math.min(base, tScaled));
+    }
+    var mRatio = base >= 40 ? 0.6 : base >= 28 ? 0.68 : base >= 20 ? 0.78 : 0.88;
+    var mScaled = Math.round(base * mRatio);
+    var mFloor = type === 'heading' ? 20 : type === 'counter' ? 18 : type === 'button' ? 13 : 12;
+    var mCeil = type === 'heading' ? 34 : type === 'counter' ? 30 : 28;
+    return Math.max(mFloor, Math.min(Math.min(base, mCeil), mScaled));
+  }
+
+  function computeAutoPadding(basePad, device) {
+    var base = Math.max(0, Number(basePad) || 0);
+    if (device === 'desktop' || base === 0) return Math.round(base);
+    var ratio = device === 'tablet' ? 0.88 : 0.75;
+    return Math.max(base >= 8 ? 6 : 0, Math.round(base * ratio));
+  }
+
+  function computeAutoHeight(baseHeight, device) {
+    if (!Number.isFinite(baseHeight) || baseHeight <= 0) return undefined;
+    if (device === 'desktop') return Math.round(baseHeight);
+    var ratio = device === 'tablet' ? 0.85 : 0.72;
+    return Math.max(36, Math.round(baseHeight * ratio));
+  }
+
+  function resolvePreviewLayerGeo(layer, device) {
+    var ov = (layer.responsive && device !== 'desktop' && layer.responsive[device]) || {};
     var style = layer.style || {};
-    var fontSize = style.fontSize || 16;
+    var defaults = getDefaultWidthConfig(layer.type, layer.width);
+    var baseMode = layer.widthMode || 'percent';
+    var widthMode = ov.widthMode || baseMode;
+    var width = ov.width !== undefined ? ov.width : (layer.width !== undefined ? layer.width : defaults.width);
+    var fixedWidthPx = clampPx(ov.fixedWidthPx !== undefined ? ov.fixedWidthPx : (layer.fixedWidthPx !== undefined ? layer.fixedWidthPx : defaults.fixedWidthPx), 40, 1600, defaults.fixedWidthPx);
+    var minWidthPx = clampPx(ov.minWidthPx !== undefined ? ov.minWidthPx : (layer.minWidthPx !== undefined ? layer.minWidthPx : defaults.minWidthPx), 40, 1400, defaults.minWidthPx);
+    var rawMax = clampPx(ov.maxWidthPx !== undefined ? ov.maxWidthPx : (layer.maxWidthPx !== undefined ? layer.maxWidthPx : defaults.maxWidthPx), 60, 1600, defaults.maxWidthPx);
+    var maxWidthPx = Math.max(minWidthPx, rawMax);
+    var baseFont = style.fontSize || 16;
+    var fontSize = ov.fontSize !== undefined ? ov.fontSize : computeAutoFontSize(baseFont, layer.type, device);
+    var lineHeight = ov.lineHeight !== undefined ? ov.lineHeight : (style.lineHeight || 1.25);
+    var textAlign = ov.textAlign !== undefined ? ov.textAlign : (style.textAlign || 'left');
+    var paddingX = ov.paddingX !== undefined ? ov.paddingX : computeAutoPadding(style.paddingX || 0, device);
+    var paddingY = ov.paddingY !== undefined ? ov.paddingY : computeAutoPadding(style.paddingY || 0, device);
+    var height = ov.height !== undefined ? ov.height : computeAutoHeight(layer.height, device);
+    return {
+      hidden: Boolean(ov.hidden),
+      x: ov.x !== undefined ? ov.x : (layer.x !== undefined ? layer.x : 10),
+      y: ov.y !== undefined ? ov.y : (layer.y !== undefined ? layer.y : 20),
+      widthMode: widthMode,
+      width: width,
+      fixedWidthPx: fixedWidthPx,
+      minWidthPx: minWidthPx,
+      maxWidthPx: maxWidthPx,
+      height: height,
+      fontSize: fontSize,
+      lineHeight: lineHeight,
+      textAlign: textAlign,
+      paddingX: paddingX,
+      paddingY: paddingY,
+    };
+  }
+
+  function computePreviewWidthCss(geo, scale) {
+    var s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    var leftPct = Math.max(0, Math.min(95, Number(geo.x) || 0));
+    var avail = leftPct > 0 ? 'calc(100% - ' + leftPct + '%)' : '100%';
+    var fixedPx = Math.max(36, Math.round(geo.fixedWidthPx * s));
+    var minPx = Math.max(36, Math.round(geo.minWidthPx * s));
+    var maxPx = Math.max(minPx, Math.round(geo.maxWidthPx * s));
+    if (geo.widthMode === 'auto') {
+      return { width: 'fit-content', minWidth: 'min(' + avail + ', ' + minPx + 'px)', maxWidth: 'min(' + avail + ', ' + maxPx + 'px)' };
+    }
+    if (geo.widthMode === 'fixed') {
+      return { width: 'min(' + avail + ', ' + fixedPx + 'px)', maxWidth: avail };
+    }
+    if (geo.widthMode === 'range') {
+      return { width: 'clamp(' + minPx + 'px, ' + geo.width + '%, ' + maxPx + 'px)', maxWidth: avail };
+    }
+    return { width: 'min(' + avail + ', ' + geo.width + '%)', maxWidth: avail };
+  }
+
+  function renderPreviewLayer(layer, keyPrefix, device, fluidScale) {
+    if (!layer || !layer.visible) return null;
+    var geo = resolvePreviewLayerGeo(layer, device || 'desktop');
+    if (geo.hidden) return null;
+    var style = layer.style || {};
+    var scale = Number.isFinite(fluidScale) && fluidScale > 0 ? fluidScale : 1;
+    var fontSize = Math.max(11, Math.round(geo.fontSize * scale));
+    var padX = Math.max(0, Math.round(geo.paddingX * scale));
+    var padY = Math.max(0, Math.round(geo.paddingY * scale));
+    var widthCss = computePreviewWidthCss(geo, scale);
 
     var outerStyle = {
-      left: (layer.x !== undefined ? layer.x : 10) + '%',
-      top: (layer.y !== undefined ? layer.y : 20) + '%',
-      width: (layer.width !== undefined ? layer.width : 40) + '%',
+      left: geo.x + '%',
+      top: geo.y + '%',
+      width: widthCss.width,
+      minWidth: widthCss.minWidth,
+      maxWidth: widthCss.maxWidth,
       zIndex: layer.zIndex || 2,
       color: style.color || '#ffffff',
+      fontFamily: FONT_FAMILIES[style.fontFamily] || FONT_FAMILIES.sans,
       fontSize: fontSize + 'px',
       fontWeight: style.fontWeight || 500,
-      lineHeight: style.lineHeight || 1.25,
-      textAlign: style.textAlign || 'left',
+      lineHeight: geo.lineHeight || 1.25,
+      textAlign: geo.textAlign || 'left',
       opacity: style.opacity !== undefined ? style.opacity : 1,
       backgroundColor:
         style.backgroundColor && style.backgroundColor !== 'transparent'
           ? style.backgroundColor
           : 'transparent',
       borderRadius: (style.borderRadius || 0) + 'px',
-      padding: (style.paddingY || 0) + 'px ' + (style.paddingX || 0) + 'px',
+      padding: padY + 'px ' + padX + 'px',
     };
 
     var inner = null;
@@ -341,19 +466,29 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
         {
           href: safeHref,
           onClick: function (e) { e.preventDefault(); },
-          style: { color: 'inherit', textDecoration: 'none', display: 'block', textAlign: 'center' },
+          style: {
+            color: 'inherit',
+            textDecoration: 'none',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '100%',
+            minHeight: '40px',
+            textAlign: 'center',
+          },
         },
         layer.content || 'Button'
       );
     } else if (layer.type === 'image') {
       var safeSrc = sanitizeSafeUrl(layer.subValue || '', true);
+      var imgH = Math.max(48, Math.round((geo.height || 140) * scale));
       inner = safeSrc
         ? el('img', {
             src: safeSrc,
             alt: layer.content || 'Slide image',
             style: {
               width: '100%',
-              height: (layer.height || 140) + 'px',
+              height: imgH + 'px',
               objectFit: 'cover',
               display: 'block',
               borderRadius: (style.borderRadius || 4) + 'px',
@@ -364,8 +499,8 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       inner = el(
         Fragment,
         null,
-        el('div', { style: { fontSize: Math.round(fontSize * 1.5) + 'px', fontWeight: 800, lineHeight: 1.1 } }, String(layer.numericValue || 0) + (layer.subValue || '')),
-        el('div', { style: { fontSize: '12px', opacity: 0.85 } }, layer.content || '')
+        el('div', { style: { fontSize: Math.round(fontSize * 1.45) + 'px', fontWeight: 800, lineHeight: 1.1 } }, String(layer.numericValue || 0) + (layer.subValue || '')),
+        el('div', { style: { fontSize: Math.max(11, Math.round(fontSize * 0.48)) + 'px', opacity: 0.85 } }, layer.content || '')
       );
     } else if (layer.type === 'progress') {
       var pct = Math.min(100, Math.max(0, Number(layer.numericValue) || 70));
@@ -374,7 +509,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
         null,
         el(
           'div',
-          { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' } },
+          { style: { display: 'flex', justifyContent: 'space-between', fontSize: Math.max(11, Math.round(fontSize * 0.85)) + 'px', marginBottom: '4px' } },
           el('span', null, layer.content || 'Progress'),
           el('span', null, pct + '%')
         ),
@@ -385,10 +520,10 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
         )
       );
     } else if (layer.type === 'shape') {
-      outerStyle.minHeight = (layer.height || 72) + 'px';
+      outerStyle.minHeight = Math.max(32, Math.round((geo.height || 72) * scale)) + 'px';
       inner = null;
     } else if (layer.type === 'video') {
-      outerStyle.minHeight = (layer.height || 140) + 'px';
+      outerStyle.minHeight = Math.max(64, Math.round((geo.height || 140) * scale)) + 'px';
       outerStyle.display = 'flex';
       outerStyle.alignItems = 'center';
       outerStyle.justifyContent = 'center';
@@ -492,6 +627,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
     attributes: {
       id: { type: 'string', default: '' },
       alias: { type: 'string', default: '' },
+      layoutMode: { type: 'string', default: '' },
       desktopHeight: { type: 'number', default: 0 },
       tabletHeight: { type: 'number', default: 0 },
       mobileHeight: { type: 'number', default: 0 },
@@ -533,7 +669,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       var fetchSliders = useCallback(function () {
         setLoading(true);
         setLoadError('');
-        wp.apiFetch({ path: '/prosliders/v1/sliders' })
+        wp.apiFetch({ path: '/prosliders/v1/sliders?_ts=' + Date.now() })
           .then(function (data) {
             setSliders(Array.isArray(data) ? data : []);
             setLoading(false);
@@ -581,14 +717,47 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
           selectedSlider.staticOverlay.layers.length > 0
       );
 
+      var stageRef = useRef(null);
+      var stageWidthState = useState(960);
+      var stageWidth = stageWidthState[0];
+      var setStageWidth = stageWidthState[1];
+
+      useEffect(function () {
+        var node = stageRef.current;
+        if (!node) return;
+        var updateWidth = function () {
+          var w = node.clientWidth || 960;
+          setStageWidth(w);
+        };
+        updateWidth();
+        if (typeof ResizeObserver !== 'undefined') {
+          var ro = new ResizeObserver(updateWidth);
+          ro.observe(node);
+          return function () { ro.disconnect(); };
+        }
+        window.addEventListener('resize', updateWidth);
+        return function () { window.removeEventListener('resize', updateWidth); };
+      }, [selectedSlider ? selectedSlider.id : 'none', loading]);
+
+      var previewDevice = stageWidth <= 520 ? 'mobile' : stageWidth <= 860 ? 'tablet' : 'desktop';
+      var baselineWidth = previewDevice === 'mobile' ? 390 : previewDevice === 'tablet' ? 768 : 1120;
+      var fluidScale = Math.min(1, Math.max(0.76, stageWidth / baselineWidth));
+
       var editUrl = buildEditUrl(selectedSlider);
       var stageHeight =
-        attrs.desktopHeight && attrs.desktopHeight >= 200
-          ? attrs.desktopHeight
-          : (selectedSlider && selectedSlider.height) || 460;
+        previewDevice === 'mobile'
+          ? (attrs.mobileHeight && attrs.mobileHeight >= 200 ? attrs.mobileHeight : (selectedSlider && selectedSlider.mobileHeight) || 420)
+          : previewDevice === 'tablet'
+          ? (attrs.tabletHeight && attrs.tabletHeight >= 200 ? attrs.tabletHeight : (selectedSlider && selectedSlider.tabletHeight) || 480)
+          : (attrs.desktopHeight && attrs.desktopHeight >= 200 ? attrs.desktopHeight : (selectedSlider && selectedSlider.height) || 460);
 
       var sliderLayout = (selectedSlider && selectedSlider.layout) || {};
-      var isFullWidth = attrs.align === 'full' || sliderLayout.mode === 'fullwidth';
+      var isFullWidth =
+        attrs.layoutMode === 'fullwidth'
+          ? true
+          : attrs.layoutMode === 'boxed'
+          ? false
+          : attrs.align === 'full' || sliderLayout.mode === 'fullwidth';
       var effectiveWidthMode = attrs.contentWidthMode || sliderLayout.contentWidthMode || 'theme';
       var effectiveMaxPx =
         attrs.contentMaxWidth > 0
@@ -688,14 +857,30 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
               },
               'Refresh'
             )
+          ),
+          el(
+            'p',
+            { className: 'ps-gutenberg-inspector-meta', style: { marginTop: '12px', marginBottom: 0 } },
+            'ProSliders v' + (blockCfg.version || '${config.version}')
           )
         ),
         el(
           PanelBody,
-          { title: 'Layout & Content Width', initialOpen: false },
+          { title: 'Layout & Content Width', initialOpen: true },
+          el(SelectControl, {
+            label: 'Block Layout Mode',
+            help: 'Force Full Width or Boxed per block—works even on themes without native alignfull support.',
+            value: attrs.layoutMode || '',
+            options: [
+              { label: 'Inherit Slider Setting', value: '' },
+              { label: 'Boxed Container', value: 'boxed' },
+              { label: 'Full Width (Boxed Content)', value: 'fullwidth' },
+            ],
+            onChange: function (val) { setAttributes({ layoutMode: val }); },
+          }),
           el(SelectControl, {
             label: 'Inner Content Width',
-            help: 'When aligned Full Width, backgrounds stretch edge-to-edge while slide layers and Static Overlay stay boxed.',
+            help: 'When Full Width is active, backgrounds stretch edge-to-edge while slide layers and Static Overlay stay boxed.',
             value: attrs.contentWidthMode || '',
             options: [
               { label: 'Inherit Slider Setting', value: '' },
@@ -713,15 +898,15 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
               setAttributes({ contentMaxWidth: val === '' ? 0 : clampContentMaxWidth(val) });
             },
           }),
-          attrs.contentWidthMode || attrs.contentMaxWidth > 0
+          attrs.layoutMode || attrs.contentWidthMode || attrs.contentMaxWidth > 0
             ? el(
                 Button,
                 {
                   variant: 'link',
                   isDestructive: true,
-                  onClick: function () { setAttributes({ contentWidthMode: '', contentMaxWidth: 0 }); },
+                  onClick: function () { setAttributes({ layoutMode: '', contentWidthMode: '', contentMaxWidth: 0 }); },
                 },
-                'Reset Content Width'
+                'Reset Layout & Content Width'
               )
             : null
         ),
@@ -806,7 +991,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       } else {
         var scrimStyle = getScrimStyle(activeSlide.background);
         var slideLayers = Array.isArray(activeSlide.layers)
-          ? activeSlide.layers.map(function (lyr) { return renderPreviewLayer(lyr, 'sl-' + safeSlideIdx); })
+          ? activeSlide.layers.map(function (lyr) { return renderPreviewLayer(lyr, 'sl-' + safeSlideIdx, previewDevice, fluidScale); })
           : [];
 
         var overlayNode = hasOverlay
@@ -822,7 +1007,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
                   className: 'ps-gutenberg-content-box',
                   style: { maxWidth: contentBoxMaxWidth },
                 },
-                selectedSlider.staticOverlay.layers.map(function (ol) { return renderPreviewLayer(ol, 'ov'); })
+                selectedSlider.staticOverlay.layers.map(function (ol) { return renderPreviewLayer(ol, 'ov', previewDevice, fluidScale); })
               )
             )
           : null;
@@ -880,6 +1065,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
           el(
             'div',
             {
+              ref: stageRef,
               className: 'ps-gutenberg-stage has-footer',
               style: { height: stageHeight + 'px' },
             },

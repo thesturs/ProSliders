@@ -34,6 +34,7 @@ import type {
   StaticOverlayConfig,
 } from '../types/slider';
 import {
+  autoFitSlideLayersForDevice,
   createBlankSlide,
   createDefaultLayer,
   createDefaultStaticOverlay,
@@ -220,6 +221,11 @@ export function EditorWorkspace({
     const copy = duplicateLayer(target);
     updateActiveLayers([...activeLayers, copy]);
     setSelectedLayerId(copy.id);
+  };
+
+  const handleAutoFitDevice = () => {
+    if (device === 'desktop') return;
+    updateActiveLayers(autoFitSlideLayersForDevice(activeLayers, device));
   };
 
   const handleEnableStaticOverlay = () => {
@@ -773,6 +779,7 @@ export function EditorWorkspace({
           onUpdateLayer={updateLayer}
           onDuplicateLayer={handleDuplicateLayer}
           onDeleteLayer={handleDeleteLayer}
+          onAutoFitDevice={handleAutoFitDevice}
           onUpdateSlide={updateSlide}
           onUpdateStaticOverlay={updateStaticOverlay}
           onUpdateProject={commitProject}

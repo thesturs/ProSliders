@@ -88,9 +88,9 @@ export function WordPressPluginView({
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
             Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
-            installable WordPress {config.testedUpTo}+ plugin archive with a built-in WP Admin
-            visual editor, full-width sliders with boxed theme or custom content width, an
-            interactive live-preview Gutenberg block, and{' '}
+            installable WordPress {config.testedUpTo}+ plugin archive with a Studio-matched WP Admin
+            visual editor, consistent per-device layer width modes and responsive font scaling,
+            full-width boxed content layouts, an interactive Gutenberg block, and{' '}
             <code className="font-mono text-xs">.ss3</code> import.
           </p>
         </div>
@@ -227,27 +227,38 @@ export function WordPressPluginView({
             </div>
           </div>
 
-          {/* Opening the Editor in WordPress */}
+          {/* Installing & Upgrading in WordPress */}
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900">Opening the Editor in WordPress</h2>
+            <h2 className="text-sm font-bold text-slate-900">Installing &amp; Upgrading in WordPress</h2>
             <ol className="list-decimal space-y-2 pl-4 text-xs text-slate-600 leading-relaxed">
               <li>
-                Upload and activate{' '}
+                Upload{' '}
                 <code className="font-mono text-[11px] text-slate-800">
                   {config.pluginSlug || 'prosliders'}-v{config.version}.zip
                 </code>{' '}
-                under <strong>Plugins → Add New → Upload Plugin</strong>.
+                under <strong>Plugins → Add New → Upload Plugin</strong>. If replacing an older
+                version, choose <strong>Replace current with uploaded</strong>—ProSliders v
+                {config.version} automatically merges new settings and Studio slider updates on
+                upgrade and cache-busts all scripts.
               </li>
               <li>
                 Open <strong>{config.pluginName || 'ProSliders'}</strong> in the WordPress Admin
-                sidebar (Administrators only) and click <strong>Open Builder</strong> on any slider.
+                sidebar (verify <strong>v{config.version}</strong> appears in the header) and click{' '}
+                <strong>Sync Studio Bundle</strong> anytime to merge or replace bundled sliders, or
+                click <strong>Open Builder</strong> to edit.
               </li>
               <li>
-                In any post or page, insert the <strong>{config.pluginName || 'ProSliders'}</strong>{' '}
-                Gutenberg block for an interactive live preview with wide/full alignment,
-                per-block responsive heights, and a one-click <strong>Edit Slider</strong> button.
+                In any post or page, insert or select the{' '}
+                <strong>{config.pluginName || 'ProSliders'}</strong> Gutenberg block to access the
+                open-by-default <strong>Layout &amp; Content Width</strong> panel (including
+                theme-independent Full Width mode) and responsive height overrides.
               </li>
             </ol>
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900 leading-relaxed">
+              <strong>Upgrading tip:</strong> Confirm only one <em>{config.pluginName || 'ProSliders'}</em>{' '}
+              entry exists under <strong>WordPress → Plugins</strong> (duplicate folders can keep an
+              older version active), and purge any WordPress page/CDN cache after replacing the ZIP.
+            </p>
           </div>
 
           {/* Embed Snippets */}

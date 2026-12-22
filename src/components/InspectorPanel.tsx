@@ -1,17 +1,23 @@
 import React from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Copy,
   Database,
   Layers,
+  RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import type {
   DeviceMode,
   InAnimationType,
   KenBurnsType,
+  LayerWidthMode,
   LoopAnimationType,
   ParticlePreset,
   ShapeDividerType,
@@ -25,9 +31,12 @@ import type {
 } from '../types/slider';
 import {
   clampContentMaxWidth,
+  formatLayerWidthLabel,
+  resetLayerDeviceOverrides,
   resolveLayerForDevice,
   resolveSliderLayout,
   slugify,
+  updateLayerWidthConfigForDevice,
 } from '../utils/sliderReducer';
 import {
   IMG_ALPINE_EXPEDITION,
@@ -52,6 +61,7 @@ interface InspectorPanelProps {
   onUpdateLayer: (updated: SlideLayer) => void;
   onDuplicateLayer: (id: string) => void;
   onDeleteLayer: (id: string) => void;
+  onAutoFitDevice?: () => void;
   onUpdateSlide: (updated: Slide) => void;
   onUpdateStaticOverlay?: (updated: StaticOverlayConfig | undefined) => void;
   onUpdateProject: (updated: SliderProject) => void;
@@ -78,6 +88,7 @@ export function InspectorPanel({
   onUpdateLayer,
   onDuplicateLayer,
   onDeleteLayer,
+  onAutoFitDevice,
   onUpdateSlide,
   onUpdateStaticOverlay,
   onUpdateProject,
@@ -113,8 +124,18 @@ export function InspectorPanel({
   const geo = selectedLayer ? resolveLayerForDevice(selectedLayer, device) : null;
 
   const updateDeviceMetric = (
-    field: 'x' | 'y' | 'width' | 'fontSize' | 'hidden',
-    value: number | boolean
+    field:
+      | 'x'
+      | 'y'
+      | 'width'
+      | 'height'
+      | 'fontSize'
+      | 'lineHeight'
+      | 'textAlign'
+      | 'paddingX'
+      | 'paddingY'
+      | 'hidden',
+    value: number | boolean | 'left' | 'center' | 'right'
   ) => {
     if (!selectedLayer) return;
     if (device === 'desktop') {
@@ -122,6 +143,26 @@ export function InspectorPanel({
         onUpdateLayer({
           ...selectedLayer,
           style: { ...selectedLayer.style, fontSize: value },
+        });
+      } else if (field === 'lineHeight' && typeof value === 'number') {
+        onUpdateLayer({
+          ...selectedLayer,
+          style: { ...selectedLayer.style, lineHeight: value },
+        });
+      } else if (field === 'textAlign' && typeof value === 'string') {
+        onUpdateLayer({
+          ...selectedLayer,
+          style: { ...selectedLayer.style, textAlign: value },
+        });
+      } else if (field === 'paddingX' && typeof value === 'number') {
+        onUpdateLayer({
+          ...selectedLayer,
+          style: { ...selectedLayer.style, paddingX: Math.max(0, value) },
+        });
+      } else if (field === 'paddingY' && typeof value === 'number') {
+        onUpdateLayer({
+          ...selectedLayer,
+          style: { ...selectedLayer.style, paddingY: Math.max(0, value) },
         });
       } else if (field === 'hidden' && typeof value === 'boolean') {
         onUpdateLayer({ ...selectedLayer, visible: !value });
@@ -360,24 +401,51 @@ export function InspectorPanel({
                   </div>
                 )}
 
-                {/* Responsive Layout & Position */}
+                {/* Responsive Layout, Position & Consistent Width */}
                 <div className="space-y-3 border-t border-slate-100 pt-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-semibold text-slate-800">
-                      Position & Responsive ({device})
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-slate-800 capitalize">
+                      Position & Width ({device})
                     </h4>
-                    <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={geo.hidden}
-                        onChange={(e) => updateDeviceMetric('hidden', e.target.checked)}
-                        className="rounded border-slate-300 text-blue-600"
-                      />
-                      <span>Hide</span>
-                    </label>
+                    <div className="flex items-center gap-2">
+                      {device !== 'desktop' && geo.hasDeviceOverrides && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateLayer(resetLayerDeviceOverrides(selectedLayer, device))
+                          }
+                          title={`Reset ${device} overrides to auto-scaled Desktop defaults`}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                      <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={geo.hidden}
+                          onChange={(e) => updateDeviceMetric('hidden', e.target.checked)}
+                          className="rounded border-slate-300 text-blue-600"
+                        />
+                        <span>Hide</span>
+                      </label>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2">
+                  {device !== 'desktop' && onAutoFitDevice && (
+                    <button
+                      type="button"
+                      onClick={onAutoFitDevice}
+                      data-testid="inspector-autofit-device"
+                      className="flex w-full items-center justify-center gap-1.5 rounded-md border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100/80 transition-colors"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      <span className="capitalize">Auto-Fit Slide for {device}</span>
+                    </button>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label htmlFor="pos-x" className="mb-1 block text-[11px] text-slate-500">
                         Left (%)
@@ -386,6 +454,8 @@ export function InspectorPanel({
                         id="pos-x"
                         type="number"
                         step="1"
+                        min={0}
+                        max={95}
                         value={Math.round(geo.x)}
                         onChange={(e) => updateDeviceMetric('x', Number(e.target.value))}
                         className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
@@ -399,32 +469,258 @@ export function InspectorPanel({
                         id="pos-y"
                         type="number"
                         step="1"
+                        min={0}
+                        max={92}
                         value={Math.round(geo.y)}
                         onChange={(e) => updateDeviceMetric('y', Number(e.target.value))}
                         className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
                       />
                     </div>
+                  </div>
+
+                  {/* 4-Mode Width Sizing Control */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-slate-600">Width Sizing</span>
+                      <span
+                        data-testid="inspector-width-summary"
+                        className="text-[11px] font-medium text-slate-500 tabular-nums"
+                      >
+                        {formatLayerWidthLabel(geo)}
+                      </span>
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Layer width sizing mode"
+                      className="grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1"
+                    >
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['fixed', 'Fixed'],
+                          ['percent', '%'],
+                          ['range', 'Range'],
+                        ] as Array<[LayerWidthMode, string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`width-mode-${mode}`}
+                          aria-pressed={geo.widthMode === mode}
+                          onClick={() =>
+                            onUpdateLayer(
+                              updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                widthMode: mode,
+                              })
+                            )
+                          }
+                          className={`rounded-md py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            geo.widthMode === mode
+                              ? 'bg-white text-slate-900 shadow-xs'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {geo.widthMode === 'fixed' && (
+                      <div>
+                        <label htmlFor="width-fixed-px" className="mb-1 block text-[11px] text-slate-500">
+                          Fixed Width (px)
+                        </label>
+                        <input
+                          id="width-fixed-px"
+                          type="number"
+                          step={10}
+                          min={40}
+                          max={1600}
+                          value={geo.fixedWidthPx}
+                          onChange={(e) =>
+                            onUpdateLayer(
+                              updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                fixedWidthPx: Number(e.target.value),
+                              })
+                            )
+                          }
+                          className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                    )}
+
+                    {geo.widthMode === 'percent' && (
+                      <div>
+                        <label htmlFor="pos-w" className="mb-1 block text-[11px] text-slate-500">
+                          Width (%)
+                        </label>
+                        <input
+                          id="pos-w"
+                          type="number"
+                          step={1}
+                          min={5}
+                          max={100}
+                          value={Math.round(geo.width)}
+                          onChange={(e) =>
+                            onUpdateLayer(
+                              updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                width: Number(e.target.value),
+                              })
+                            )
+                          }
+                          className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                        />
+                      </div>
+                    )}
+
+                    {geo.widthMode === 'range' && (
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div>
+                          <label htmlFor="width-min-px" className="mb-1 block text-[11px] text-slate-500">
+                            Min (px)
+                          </label>
+                          <input
+                            id="width-min-px"
+                            type="number"
+                            step={10}
+                            min={40}
+                            max={1400}
+                            value={geo.minWidthPx}
+                            onChange={(e) =>
+                              onUpdateLayer(
+                                updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                  minWidthPx: Number(e.target.value),
+                                })
+                              )
+                            }
+                            className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="width-target-pct" className="mb-1 block text-[11px] text-slate-500">
+                            Target (%)
+                          </label>
+                          <input
+                            id="width-target-pct"
+                            type="number"
+                            step={1}
+                            min={5}
+                            max={100}
+                            value={Math.round(geo.width)}
+                            onChange={(e) =>
+                              onUpdateLayer(
+                                updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                  width: Number(e.target.value),
+                                })
+                              )
+                            }
+                            className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="width-max-px" className="mb-1 block text-[11px] text-slate-500">
+                            Max (px)
+                          </label>
+                          <input
+                            id="width-max-px"
+                            type="number"
+                            step={10}
+                            min={60}
+                            max={1600}
+                            value={geo.maxWidthPx}
+                            onChange={(e) =>
+                              onUpdateLayer(
+                                updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                  maxWidthPx: Number(e.target.value),
+                                })
+                              )
+                            }
+                            className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {geo.widthMode === 'auto' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label htmlFor="auto-min-px" className="mb-1 block text-[11px] text-slate-500">
+                            Min Guard (px)
+                          </label>
+                          <input
+                            id="auto-min-px"
+                            type="number"
+                            step={10}
+                            min={40}
+                            max={1400}
+                            value={geo.minWidthPx}
+                            onChange={(e) =>
+                              onUpdateLayer(
+                                updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                  minWidthPx: Number(e.target.value),
+                                })
+                              )
+                            }
+                            className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="auto-max-px" className="mb-1 block text-[11px] text-slate-500">
+                            Max Guard (px)
+                          </label>
+                          <input
+                            id="auto-max-px"
+                            type="number"
+                            step={10}
+                            min={60}
+                            max={1600}
+                            value={geo.maxWidthPx}
+                            onChange={(e) =>
+                              onUpdateLayer(
+                                updateLayerWidthConfigForDevice(selectedLayer, device, {
+                                  maxWidthPx: Number(e.target.value),
+                                })
+                              )
+                            }
+                            className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {(selectedLayer.type === 'image' ||
+                    selectedLayer.type === 'video' ||
+                    selectedLayer.type === 'shape') && (
                     <div>
-                      <label htmlFor="pos-w" className="mb-1 block text-[11px] text-slate-500">
-                        Width (%)
+                      <label htmlFor="layer-height-px" className="mb-1 block text-[11px] text-slate-500">
+                        Height (px · {device})
                       </label>
                       <input
-                        id="pos-w"
+                        id="layer-height-px"
                         type="number"
-                        step="1"
-                        min={6}
-                        max={96}
-                        value={Math.round(geo.width)}
-                        onChange={(e) => updateDeviceMetric('width', Number(e.target.value))}
+                        step={selectedLayer.type === 'shape' ? 2 : 10}
+                        min={2}
+                        max={800}
+                        value={geo.height ?? (selectedLayer.type === 'shape' ? 6 : 200)}
+                        onChange={(e) => updateDeviceMetric('height', Number(e.target.value))}
                         className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
                       />
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 {/* Typography & Style */}
                 <div className="space-y-3 border-t border-slate-100 pt-4">
-                  <h4 className="text-xs font-semibold text-slate-800">Typography & Appearance</h4>
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-semibold text-slate-800">Typography & Appearance</h4>
+                    {geo.isAutoFontSize && (
+                      <span className="text-[10px] font-medium text-blue-600">
+                        Auto-scaled for {device}
+                      </span>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label htmlFor="style-size" className="mb-1 block text-[11px] text-slate-500">
@@ -433,12 +729,53 @@ export function InspectorPanel({
                       <input
                         id="style-size"
                         type="number"
-                        min={11}
-                        max={96}
+                        min={10}
+                        max={120}
                         value={geo.fontSize}
                         onChange={(e) => updateDeviceMetric('fontSize', Number(e.target.value))}
                         className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
                       />
+                    </div>
+                    <div>
+                      <label htmlFor="style-line-height" className="mb-1 block text-[11px] text-slate-500">
+                        Line Height
+                      </label>
+                      <input
+                        id="style-line-height"
+                        type="number"
+                        step={0.05}
+                        min={0.9}
+                        max={2.2}
+                        value={geo.lineHeight}
+                        onChange={(e) => updateDeviceMetric('lineHeight', Number(e.target.value))}
+                        className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor="style-family" className="mb-1 block text-[11px] text-slate-500">
+                        Font Family
+                      </label>
+                      <select
+                        id="style-family"
+                        value={selectedLayer.style.fontFamily}
+                        onChange={(e) =>
+                          onUpdateLayer({
+                            ...selectedLayer,
+                            style: {
+                              ...selectedLayer.style,
+                              fontFamily: e.target.value as SlideLayer['style']['fontFamily'],
+                            },
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs"
+                      >
+                        <option value="display">Display</option>
+                        <option value="sans">Sans</option>
+                        <option value="mono">Mono</option>
+                      </select>
                     </div>
                     <div>
                       <label htmlFor="style-weight" className="mb-1 block text-[11px] text-slate-500">
@@ -464,6 +801,69 @@ export function InspectorPanel({
                         <option value={700}>Bold 700</option>
                         <option value={800}>ExtraBold 800</option>
                       </select>
+                    </div>
+                  </div>
+
+                  {/* Per-Device Text Alignment & Padding */}
+                  <div className="grid grid-cols-3 gap-2 items-end">
+                    <div>
+                      <span className="mb-1 block text-[11px] text-slate-500">Align</span>
+                      <div
+                        role="group"
+                        aria-label="Text alignment"
+                        className="grid grid-cols-3 rounded-md bg-slate-100 p-0.5"
+                      >
+                        {(
+                          [
+                            ['left', 'Left', <AlignLeft className="h-3.5 w-3.5" key="l" />],
+                            ['center', 'Center', <AlignCenter className="h-3.5 w-3.5" key="c" />],
+                            ['right', 'Right', <AlignRight className="h-3.5 w-3.5" key="r" />],
+                          ] as const
+                        ).map(([align, label, icon]) => (
+                          <button
+                            key={align}
+                            type="button"
+                            aria-label={`Align ${label}`}
+                            aria-pressed={geo.textAlign === align}
+                            onClick={() => updateDeviceMetric('textAlign', align)}
+                            className={`flex items-center justify-center rounded py-1 ${
+                              geo.textAlign === align
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-500 hover:text-slate-900'
+                            }`}
+                          >
+                            {icon}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label htmlFor="style-pad-x" className="mb-1 block text-[11px] text-slate-500">
+                        Pad X (px)
+                      </label>
+                      <input
+                        id="style-pad-x"
+                        type="number"
+                        min={0}
+                        max={96}
+                        value={geo.paddingX}
+                        onChange={(e) => updateDeviceMetric('paddingX', Number(e.target.value))}
+                        className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="style-pad-y" className="mb-1 block text-[11px] text-slate-500">
+                        Pad Y (px)
+                      </label>
+                      <input
+                        id="style-pad-y"
+                        type="number"
+                        min={0}
+                        max={64}
+                        value={geo.paddingY}
+                        onChange={(e) => updateDeviceMetric('paddingY', Number(e.target.value))}
+                        className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs tabular-nums"
+                      />
                     </div>
                   </div>
 

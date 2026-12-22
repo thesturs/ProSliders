@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.5.0';
-export const WP_PLUGIN_VERSION = '1.5.0';
+export const APP_VERSION = '1.7.0';
+export const WP_PLUGIN_VERSION = '1.7.0';
 export const WP_TESTED_UP_TO = '6.7';
 export const WP_REQUIRES_PHP = '8.0';
 
@@ -37,6 +37,8 @@ export type LayerType =
   | 'shape'
   | 'video';
 
+export type LayerWidthMode = 'percent' | 'fixed' | 'range' | 'auto';
+
 export type InAnimationType =
   | 'none'
   | 'fade'
@@ -69,8 +71,17 @@ export interface LayerAnimation {
 export interface DeviceLayerOverride {
   x?: number; // percentage 0..100
   y?: number; // percentage 0..100
+  widthMode?: LayerWidthMode;
   width?: number; // percentage 5..100
+  fixedWidthPx?: number; // px 40..1600
+  minWidthPx?: number; // px 40..1400
+  maxWidthPx?: number; // px 60..1600
+  height?: number; // px optional for shape/image/video
   fontSize?: number; // px
+  lineHeight?: number; // unitless 0.9..2.2
+  textAlign?: 'left' | 'center' | 'right';
+  paddingX?: number; // px
+  paddingY?: number; // px
   hidden?: boolean;
 }
 
@@ -102,7 +113,11 @@ export interface SlideLayer {
   positioning: 'absolute' | 'content';
   x: number; // percentage 0..100
   y: number; // percentage 0..100
-  width: number; // percentage 5..100
+  widthMode?: LayerWidthMode; // defaults to 'percent' for legacy layers
+  width: number; // percentage 5..100 (used in 'percent' and 'range' modes)
+  fixedWidthPx?: number; // px 40..1600 (used in 'fixed' mode)
+  minWidthPx?: number; // px 40..1400 (used in 'range' and optional in 'auto')
+  maxWidthPx?: number; // px 60..1600 (used in 'range' and optional in 'auto')
   height?: number; // px optional for shape/image/video
   zIndex: number;
   locked: boolean;

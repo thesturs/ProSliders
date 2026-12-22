@@ -53,6 +53,17 @@ function escapePhpString(str: string): string {
   return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
+function computePluginBuildId(projectsJson: string, version: string): string {
+  // Deterministic 32-bit FNV-1a digest so any slider or version change yields a unique build ID
+  let hash = 0x811c9dc5;
+  const input = `${version}|${projectsJson}`;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function generateWordPressPluginFiles(
   projects: SliderProject[],
   config: WordPressPluginConfig = DEFAULT_WP_PLUGIN_CONFIG
@@ -60,12 +71,14 @@ export function generateWordPressPluginFiles(
   const slug = config.pluginSlug.replace(/[^a-z0-9-]/gi, '-').toLowerCase() || 'prosliders';
   const pluginName = escapePhpString(config.pluginName);
   const authorName = escapePhpString(config.authorName);
+  const bundledJson = JSON.stringify(projects, null, 2);
+  const buildId = computePluginBuildId(bundledJson, config.version);
 
   const mainPhp = `<?php
 /**
  * Plugin Name:       ${pluginName}
  * Plugin URI:        https://prosliders.local/docs
- * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, keyframe animations, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
+ * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, full-width boxed content layout, automatic Studio bundle sync on upgrade, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
  * Version:           ${config.version}
  * Requires at least: 6.4
  * Tested up to:      ${config.testedUpTo}
@@ -80,9 +93,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 define( 'PROSLIDERS_VERSION', '${config.version}' );
+define( 'PROSLIDERS_BUILD_ID', '${buildId}' );
 define( 'PROSLIDERS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PROSLIDERS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'PROSLIDERS_OPTION_KEY', 'prosliders_sliders' );
+define( 'PROSLIDERS_DB_VERSION_KEY', 'prosliders_db_version' );
+define( 'PROSLIDERS_BUNDLE_HASH_KEY', 'prosliders_bundle_hash' );
+define( 'PROSLIDERS_SYNC_META_KEY', 'prosliders_sync_meta' );
 
 ${config.includeSS3Importer ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-ss3-importer.php';" : ''}
 ${config.includeDynamicGenerator ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-dynamic-generator.php';" : ''}
@@ -99,25 +116,178 @@ final class ProSliders_Plugin {
 
     private function __construct() {
         register_activation_hook( __FILE__, array( $this, 'activate' ) );
-        add_action( 'init', array( $this, 'register_shortcode_and_block' ) );
+        add_action( 'init', array( $this, 'maybe_upgrade' ), 5 );
+        add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_complete' ), 10, 2 );
+        add_action( 'init', array( $this, 'register_shortcode_and_block' ), 10 );
         add_action( 'wp_enqueue_scripts', array( $this, 'register_frontend_assets' ) );
         add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
 ${config.includeAdminEditor ? "        add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );" : ''}
         add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
     }
 
-    public function activate() {
-        $existing = get_option( PROSLIDERS_OPTION_KEY, null );
-        if ( null === $existing ) {
-            $bundled_path = PROSLIDERS_PLUGIN_DIR . 'data/bundled-sliders.json';
-            if ( file_exists( $bundled_path ) ) {
-                $raw = file_get_contents( $bundled_path );
-                $decoded = json_decode( $raw, true );
-                if ( is_array( $decoded ) ) {
-                    update_option( PROSLIDERS_OPTION_KEY, $decoded, false );
+    public function get_asset_version( $rel_path ) {
+        $full_path = PROSLIDERS_PLUGIN_DIR . ltrim( (string) $rel_path, '/' );
+        $mtime = file_exists( $full_path ) ? @filemtime( $full_path ) : false;
+        if ( $mtime ) {
+            return PROSLIDERS_VERSION . '.' . PROSLIDERS_BUILD_ID . '.' . $mtime;
+        }
+        return PROSLIDERS_VERSION . '.' . PROSLIDERS_BUILD_ID;
+    }
+
+    public function get_bundled_hash() {
+        $bundled_path = PROSLIDERS_PLUGIN_DIR . 'data/bundled-sliders.json';
+        if ( file_exists( $bundled_path ) ) {
+            $md5 = @md5_file( $bundled_path );
+            if ( is_string( $md5 ) && '' !== $md5 ) {
+                return PROSLIDERS_VERSION . ':' . PROSLIDERS_BUILD_ID . ':' . $md5;
+            }
+        }
+        return PROSLIDERS_VERSION . ':' . PROSLIDERS_BUILD_ID;
+    }
+
+    public function read_bundled_sliders() {
+        $bundled_path = PROSLIDERS_PLUGIN_DIR . 'data/bundled-sliders.json';
+        if ( ! file_exists( $bundled_path ) ) {
+            return array();
+        }
+        $raw = file_get_contents( $bundled_path );
+        $decoded = json_decode( (string) $raw, true );
+        if ( ! is_array( $decoded ) ) {
+            return array();
+        }
+        $clean = array();
+        foreach ( $decoded as $item ) {
+            $sanitized = self::sanitize_slider_payload( $item );
+            if ( ! is_wp_error( $sanitized ) ) {
+                $clean[] = $sanitized;
+            }
+        }
+        return $clean;
+    }
+
+    private function flush_plugin_caches() {
+        if ( function_exists( 'wp_cache_delete' ) ) {
+            wp_cache_delete( PROSLIDERS_OPTION_KEY, 'options' );
+            wp_cache_delete( PROSLIDERS_DB_VERSION_KEY, 'options' );
+            wp_cache_delete( PROSLIDERS_BUNDLE_HASH_KEY, 'options' );
+            wp_cache_delete( PROSLIDERS_SYNC_META_KEY, 'options' );
+            wp_cache_delete( 'alloptions', 'options' );
+        }
+        if ( function_exists( 'opcache_invalidate' ) ) {
+            @opcache_invalidate( __FILE__, true );
+        }
+    }
+
+    public function sync_bundled_sliders( $mode = 'merge', $trigger = 'manual' ) {
+        $mode = 'replace' === $mode ? 'replace' : 'merge';
+        $bundled = $this->read_bundled_sliders();
+        $existing_raw = get_option( PROSLIDERS_OPTION_KEY, null );
+        $existing_list = is_array( $existing_raw ) ? $existing_raw : array();
+
+        $updated_count = 0;
+        $added_count = 0;
+        $final_sliders = array();
+
+        if ( 'replace' === $mode || null === $existing_raw ) {
+            $final_sliders = $bundled;
+            $added_count = count( $bundled );
+        } else {
+            // Normalize existing WordPress sliders so new schema fields (layout, staticOverlay) always exist.
+            $normalized_existing = array();
+            foreach ( $existing_list as $existing_item ) {
+                $clean_existing = self::sanitize_slider_payload( $existing_item );
+                if ( ! is_wp_error( $clean_existing ) ) {
+                    $normalized_existing[] = $clean_existing;
+                }
+            }
+
+            $bundled_by_id = array();
+            $bundled_by_slug = array();
+            foreach ( $bundled as $b_idx => $b_slider ) {
+                if ( ! empty( $b_slider['id'] ) ) {
+                    $bundled_by_id[ (string) $b_slider['id'] ] = $b_idx;
+                }
+                if ( ! empty( $b_slider['slug'] ) ) {
+                    $bundled_by_slug[ (string) $b_slider['slug'] ] = $b_idx;
+                }
+            }
+
+            $matched_bundled_indices = array();
+            foreach ( $normalized_existing as $item ) {
+                $match_idx = null;
+                if ( ! empty( $item['id'] ) && isset( $bundled_by_id[ (string) $item['id'] ] ) ) {
+                    $match_idx = $bundled_by_id[ (string) $item['id'] ];
+                } elseif ( ! empty( $item['slug'] ) && isset( $bundled_by_slug[ (string) $item['slug'] ] ) ) {
+                    $match_idx = $bundled_by_slug[ (string) $item['slug'] ];
+                }
+
+                if ( null !== $match_idx ) {
+                    $final_sliders[] = $bundled[ $match_idx ];
+                    $matched_bundled_indices[ $match_idx ] = true;
+                    $updated_count++;
+                } else {
+                    // Preserve sliders created directly inside WordPress Admin.
+                    $final_sliders[] = $item;
+                }
+            }
+
+            foreach ( $bundled as $b_idx => $b_slider ) {
+                if ( empty( $matched_bundled_indices[ $b_idx ] ) ) {
+                    $final_sliders[] = $b_slider;
+                    $added_count++;
                 }
             }
         }
+
+        update_option( PROSLIDERS_OPTION_KEY, array_values( $final_sliders ), false );
+        update_option( PROSLIDERS_DB_VERSION_KEY, PROSLIDERS_VERSION, false );
+        update_option( PROSLIDERS_BUNDLE_HASH_KEY, $this->get_bundled_hash(), false );
+
+        $sync_meta = array(
+            'syncedAt'     => gmdate( 'c' ),
+            'mode'         => $mode,
+            'trigger'      => sanitize_key( (string) $trigger ),
+            'version'      => PROSLIDERS_VERSION,
+            'buildId'      => PROSLIDERS_BUILD_ID,
+            'bundledCount' => count( $bundled ),
+            'totalCount'   => count( $final_sliders ),
+            'updatedCount' => $updated_count,
+            'addedCount'   => $added_count,
+        );
+        update_option( PROSLIDERS_SYNC_META_KEY, $sync_meta, false );
+        $this->flush_plugin_caches();
+
+        return array(
+            'sliders'  => array_values( $final_sliders ),
+            'syncMeta' => $sync_meta,
+        );
+    }
+
+    public function activate() {
+        $this->sync_bundled_sliders( 'merge', 'activate' );
+    }
+
+    public function maybe_upgrade() {
+        $stored_version = (string) get_option( PROSLIDERS_DB_VERSION_KEY, '' );
+        $stored_hash = (string) get_option( PROSLIDERS_BUNDLE_HASH_KEY, '' );
+        $current_hash = $this->get_bundled_hash();
+        $existing = get_option( PROSLIDERS_OPTION_KEY, null );
+
+        if (
+            null === $existing ||
+            PROSLIDERS_VERSION !== $stored_version ||
+            $current_hash !== $stored_hash
+        ) {
+            $this->sync_bundled_sliders( 'merge', 'auto-upgrade' );
+        }
+    }
+
+    public function on_upgrader_complete( $upgrader, $hook_extra ) {
+        if ( ! is_array( $hook_extra ) || empty( $hook_extra['type'] ) || 'plugin' !== $hook_extra['type'] ) {
+            return;
+        }
+        $this->flush_plugin_caches();
+        $this->sync_bundled_sliders( 'merge', 'plugin-replace' );
     }
 
     public function register_frontend_assets() {
@@ -125,14 +295,14 @@ ${config.includeAdminEditor ? "        add_action( 'admin_enqueue_scripts', arra
             'prosliders-frontend',
             PROSLIDERS_PLUGIN_URL . 'assets/css/prosliders-frontend.css',
             array(),
-            PROSLIDERS_VERSION
+            $this->get_asset_version( 'assets/css/prosliders-frontend.css' )
         );
 
         wp_register_script(
             'prosliders-frontend',
             PROSLIDERS_PLUGIN_URL . 'assets/js/prosliders-frontend.js',
             array(),
-            PROSLIDERS_VERSION,
+            $this->get_asset_version( 'assets/js/prosliders-frontend.js' ),
             array( 'in_footer' => true, 'strategy' => 'defer' )
         );
     }
@@ -153,26 +323,32 @@ ${
             'prosliders-admin-editor',
             PROSLIDERS_PLUGIN_URL . 'assets/css/prosliders-admin-editor.css',
             array(),
-            PROSLIDERS_VERSION
+            $this->get_asset_version( 'assets/css/prosliders-admin-editor.css' )
         );
 
         wp_enqueue_script(
             'prosliders-admin-editor',
             PROSLIDERS_PLUGIN_URL . 'assets/js/prosliders-admin-editor.js',
             array(),
-            PROSLIDERS_VERSION,
+            $this->get_asset_version( 'assets/js/prosliders-admin-editor.js' ),
             true
         );
+
+        $sync_meta = get_option( PROSLIDERS_SYNC_META_KEY, array() );
+        $bundled_sliders = $this->read_bundled_sliders();
 
         wp_localize_script(
             'prosliders-admin-editor',
             'ProSlidersAdmin',
             array(
-                'restUrl'    => esc_url_raw( rest_url( 'prosliders/v1/' ) ),
-                'nonce'      => wp_create_nonce( 'wp_rest' ),
-                'version'    => PROSLIDERS_VERSION,
-                'pluginName' => '${pluginName}',
-                'sliders'    => $this->get_sliders(),
+                'restUrl'      => esc_url_raw( rest_url( 'prosliders/v1/' ) ),
+                'nonce'        => wp_create_nonce( 'wp_rest' ),
+                'version'      => PROSLIDERS_VERSION,
+                'buildId'      => PROSLIDERS_BUILD_ID,
+                'pluginName'   => '${pluginName}',
+                'bundledCount' => count( $bundled_sliders ),
+                'syncMeta'     => is_array( $sync_meta ) ? $sync_meta : array(),
+                'sliders'      => $this->get_sliders(),
             )
         );
     }`
@@ -190,14 +366,14 @@ ${
                 'prosliders-block-editor',
                 PROSLIDERS_PLUGIN_URL . 'assets/css/prosliders-block-editor.css',
                 array(),
-                PROSLIDERS_VERSION
+                $this->get_asset_version( 'assets/css/prosliders-block-editor.css' )
             );
 
             wp_register_script(
                 'prosliders-block-editor',
                 PROSLIDERS_PLUGIN_URL . 'assets/js/prosliders-block.js',
                 array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-api-fetch' ),
-                PROSLIDERS_VERSION,
+                $this->get_asset_version( 'assets/js/prosliders-block.js' ),
                 true
             );
 
@@ -207,6 +383,7 @@ ${
                 array(
                     'adminUrl' => esc_url_raw( admin_url( 'admin.php?page=${slug}' ) ),
                     'version'  => PROSLIDERS_VERSION,
+                    'buildId'  => PROSLIDERS_BUILD_ID,
                 )
             );
 
@@ -222,6 +399,7 @@ ${
                     'id'               => array( 'type' => 'string', 'default' => '' ),
                     'alias'            => array( 'type' => 'string', 'default' => '' ),
                     'align'            => array( 'type' => 'string', 'default' => '' ),
+                    'layoutMode'       => array( 'type' => 'string', 'default' => '' ),
                     'desktopHeight'    => array( 'type' => 'number', 'default' => 0 ),
                     'tabletHeight'     => array( 'type' => 'number', 'default' => 0 ),
                     'mobileHeight'     => array( 'type' => 'number', 'default' => 0 ),
@@ -280,6 +458,7 @@ ${
                 'slider'           => '',
                 'alias'            => '',
                 'align'            => '',
+                'layoutMode'       => '',
                 'desktopHeight'    => 0,
                 'tabletHeight'     => 0,
                 'mobileHeight'     => 0,
@@ -327,7 +506,12 @@ ${
         if ( $cw_max > 0 ) {
             $layout['contentMaxWidth'] = max( 640, min( 1920, $cw_max ) );
         }
-        if ( 'full' === $atts['align'] ) {
+        $layout_override = sanitize_key( (string) $atts['layoutMode'] );
+        if ( 'fullwidth' === $layout_override ) {
+            $layout['mode'] = 'fullwidth';
+        } elseif ( 'boxed' === $layout_override ) {
+            $layout['mode'] = 'boxed';
+        } elseif ( 'full' === $atts['align'] ) {
             $layout['mode'] = 'fullwidth';
         }
 
@@ -342,7 +526,7 @@ ${
         wp_enqueue_script( 'prosliders-frontend' );
 
         $classes = array( 'prosliders-root' );
-        if ( in_array( $atts['align'], array( 'wide', 'full' ), true ) ) {
+        if ( in_array( $atts['align'], array( 'wide', 'full' ), true ) && 'boxed' !== $layout_override ) {
             $classes[] = 'align' . $atts['align'];
         }
         if ( 'fullwidth' === $slider['layout']['mode'] ) {
@@ -354,13 +538,14 @@ ${
         $theme_width = self::get_theme_content_width();
 
         return sprintf(
-            '<div id="%1$s" class="%2$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
+            '<div id="%1$s" class="%2$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" data-layout-mode="%7$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
             $wrapper_id,
             esc_attr( implode( ' ', $classes ) ),
             esc_attr( $encoded ),
             '${config.lazyLoadImages ? '1' : '0'}',
             esc_attr( $slider['name'] ),
-            esc_attr( $theme_width )
+            esc_attr( $theme_width ),
+            esc_attr( $slider['layout']['mode'] )
         );
     }
 
@@ -439,8 +624,68 @@ ${
 
         $style = isset( $layer['style'] ) && is_array( $layer['style'] ) ? $layer['style'] : array();
         $anim  = isset( $layer['animation'] ) && is_array( $layer['animation'] ) ? $layer['animation'] : array();
+        $allowed_width_modes = array( 'percent', 'fixed', 'range', 'auto' );
 
-        return array(
+        $sanitized_responsive = array();
+        if ( isset( $layer['responsive'] ) && is_array( $layer['responsive'] ) ) {
+            foreach ( array( 'tablet', 'mobile' ) as $dev_key ) {
+                if ( isset( $layer['responsive'][ $dev_key ] ) && is_array( $layer['responsive'][ $dev_key ] ) ) {
+                    $ov = $layer['responsive'][ $dev_key ];
+                    $clean_ov = array();
+                    if ( isset( $ov['x'] ) && is_numeric( $ov['x'] ) ) {
+                        $clean_ov['x'] = max( 0, min( 95, floatval( $ov['x'] ) ) );
+                    }
+                    if ( isset( $ov['y'] ) && is_numeric( $ov['y'] ) ) {
+                        $clean_ov['y'] = max( 0, min( 95, floatval( $ov['y'] ) ) );
+                    }
+                    if ( isset( $ov['widthMode'] ) && in_array( $ov['widthMode'], $allowed_width_modes, true ) ) {
+                        $clean_ov['widthMode'] = $ov['widthMode'];
+                    }
+                    if ( isset( $ov['width'] ) && is_numeric( $ov['width'] ) ) {
+                        $clean_ov['width'] = max( 5, min( 100, floatval( $ov['width'] ) ) );
+                    }
+                    if ( isset( $ov['fixedWidthPx'] ) && is_numeric( $ov['fixedWidthPx'] ) ) {
+                        $clean_ov['fixedWidthPx'] = max( 40, min( 1600, intval( $ov['fixedWidthPx'] ) ) );
+                    }
+                    if ( isset( $ov['minWidthPx'] ) && is_numeric( $ov['minWidthPx'] ) ) {
+                        $clean_ov['minWidthPx'] = max( 40, min( 1400, intval( $ov['minWidthPx'] ) ) );
+                    }
+                    if ( isset( $ov['maxWidthPx'] ) && is_numeric( $ov['maxWidthPx'] ) ) {
+                        $max_ov = max( 60, min( 1600, intval( $ov['maxWidthPx'] ) ) );
+                        if ( isset( $clean_ov['minWidthPx'] ) && $max_ov < $clean_ov['minWidthPx'] ) {
+                            $max_ov = $clean_ov['minWidthPx'];
+                        }
+                        $clean_ov['maxWidthPx'] = $max_ov;
+                    }
+                    if ( isset( $ov['height'] ) && is_numeric( $ov['height'] ) ) {
+                        $clean_ov['height'] = max( 20, min( 900, intval( $ov['height'] ) ) );
+                    }
+                    if ( isset( $ov['fontSize'] ) && is_numeric( $ov['fontSize'] ) ) {
+                        $clean_ov['fontSize'] = max( 10, min( 120, intval( $ov['fontSize'] ) ) );
+                    }
+                    if ( isset( $ov['lineHeight'] ) && is_numeric( $ov['lineHeight'] ) ) {
+                        $clean_ov['lineHeight'] = max( 0.8, min( 2.5, floatval( $ov['lineHeight'] ) ) );
+                    }
+                    if ( isset( $ov['textAlign'] ) && in_array( $ov['textAlign'], array( 'left', 'center', 'right' ), true ) ) {
+                        $clean_ov['textAlign'] = $ov['textAlign'];
+                    }
+                    if ( isset( $ov['paddingX'] ) && is_numeric( $ov['paddingX'] ) ) {
+                        $clean_ov['paddingX'] = max( 0, min( 120, intval( $ov['paddingX'] ) ) );
+                    }
+                    if ( isset( $ov['paddingY'] ) && is_numeric( $ov['paddingY'] ) ) {
+                        $clean_ov['paddingY'] = max( 0, min( 120, intval( $ov['paddingY'] ) ) );
+                    }
+                    if ( isset( $ov['hidden'] ) ) {
+                        $clean_ov['hidden'] = ! empty( $ov['hidden'] );
+                    }
+                    if ( ! empty( $clean_ov ) ) {
+                        $sanitized_responsive[ $dev_key ] = $clean_ov;
+                    }
+                }
+            }
+        }
+
+        $clean_layer = array(
             'id'           => isset( $layer['id'] ) ? sanitize_key( $layer['id'] ) : 'lyr_' . wp_generate_password( 6, false ),
             'name'         => isset( $layer['name'] ) ? sanitize_text_field( $layer['name'] ) : ucfirst( $type ),
             'type'         => $type,
@@ -451,7 +696,7 @@ ${
             'x'            => isset( $layer['x'] ) ? max( 0, min( 95, floatval( $layer['x'] ) ) ) : 10,
             'y'            => isset( $layer['y'] ) ? max( 0, min( 95, floatval( $layer['y'] ) ) ) : 20,
             'width'        => isset( $layer['width'] ) ? max( 5, min( 100, floatval( $layer['width'] ) ) ) : 40,
-            'height'       => isset( $layer['height'] ) ? max( 20, min( 900, intval( $layer['height'] ) ) ) : null,
+            'height'       => isset( $layer['height'] ) && is_numeric( $layer['height'] ) ? max( 20, min( 900, intval( $layer['height'] ) ) ) : null,
             'zIndex'       => isset( $layer['zIndex'] ) ? max( 1, min( 50, intval( $layer['zIndex'] ) ) ) : 2,
             'locked'       => ! empty( $layer['locked'] ),
             'visible'      => ! isset( $layer['visible'] ) || ! empty( $layer['visible'] ),
@@ -480,8 +725,27 @@ ${
                 'loopEffect'     => isset( $anim['loopEffect'] ) ? sanitize_key( $anim['loopEffect'] ) : 'none',
                 'loopDurationMs' => isset( $anim['loopDurationMs'] ) ? max( 500, min( 10000, intval( $anim['loopDurationMs'] ) ) ) : 2800,
             ),
-            'responsive'   => isset( $layer['responsive'] ) && is_array( $layer['responsive'] ) ? $layer['responsive'] : array(),
+            'responsive'   => $sanitized_responsive,
         );
+
+        if ( isset( $layer['widthMode'] ) && in_array( $layer['widthMode'], $allowed_width_modes, true ) ) {
+            $clean_layer['widthMode'] = $layer['widthMode'];
+        }
+        if ( isset( $layer['fixedWidthPx'] ) && is_numeric( $layer['fixedWidthPx'] ) ) {
+            $clean_layer['fixedWidthPx'] = max( 40, min( 1600, intval( $layer['fixedWidthPx'] ) ) );
+        }
+        if ( isset( $layer['minWidthPx'] ) && is_numeric( $layer['minWidthPx'] ) ) {
+            $clean_layer['minWidthPx'] = max( 40, min( 1400, intval( $layer['minWidthPx'] ) ) );
+        }
+        if ( isset( $layer['maxWidthPx'] ) && is_numeric( $layer['maxWidthPx'] ) ) {
+            $max_w = max( 60, min( 1600, intval( $layer['maxWidthPx'] ) ) );
+            if ( isset( $clean_layer['minWidthPx'] ) && $max_w < $clean_layer['minWidthPx'] ) {
+                $max_w = $clean_layer['minWidthPx'];
+            }
+            $clean_layer['maxWidthPx'] = $max_w;
+        }
+
+        return $clean_layer;
     }
 
     public static function sanitize_slider_payload( $raw ) {
@@ -590,7 +854,11 @@ ${
             array(
                 'methods'             => 'GET',
                 'callback'            => function() {
-                    return rest_ensure_response( $this->get_sliders() );
+                    $response = rest_ensure_response( $this->get_sliders() );
+                    if ( $response instanceof WP_REST_Response ) {
+                        $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+                    }
+                    return $response;
                 },
                 'permission_callback' => function() {
                     return current_user_can( 'edit_posts' );
@@ -629,6 +897,27 @@ ${
                 return current_user_can( 'manage_options' );
             },
         ) );
+
+        register_rest_route( 'prosliders/v1', '/sync-bundled', array(
+            'methods'             => 'POST',
+            'callback'            => array( $this, 'rest_sync_bundled' ),
+            'permission_callback' => function() {
+                return current_user_can( 'manage_options' );
+            },
+        ) );
+    }
+
+    public function rest_sync_bundled( WP_REST_Request $request ) {
+        $params = $request->get_json_params();
+        $mode = is_array( $params ) && isset( $params['mode'] ) && 'replace' === $params['mode']
+            ? 'replace'
+            : 'merge';
+        $result = $this->sync_bundled_sliders( $mode, 'manual' );
+        $response = rest_ensure_response( $result );
+        if ( $response instanceof WP_REST_Response ) {
+            $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+        }
+        return $response;
     }
 
     public function rest_create_slider( WP_REST_Request $request ) {
@@ -639,6 +928,7 @@ ${
         $sliders = $this->get_sliders();
         array_unshift( $sliders, $sanitized );
         update_option( PROSLIDERS_OPTION_KEY, $sliders, false );
+        $this->flush_plugin_caches();
         return new WP_REST_Response( $sanitized, 201 );
     }
 
@@ -665,6 +955,7 @@ ${
             array_unshift( $sliders, $sanitized );
         }
         update_option( PROSLIDERS_OPTION_KEY, $sliders, false );
+        $this->flush_plugin_caches();
         return rest_ensure_response( $sanitized );
     }
 
@@ -684,6 +975,7 @@ ${
             return new WP_Error( 'slider_not_found', 'Slider not found.', array( 'status' => 404 ) );
         }
         update_option( PROSLIDERS_OPTION_KEY, array_values( $remaining ), false );
+        $this->flush_plugin_caches();
         return rest_ensure_response( array( 'deleted' => true, 'id' => $target_id ) );
     }
 
@@ -699,6 +991,7 @@ ${
         if ( is_wp_error( $result ) ) {
             return $result;
         }
+        $this->flush_plugin_caches();
         return new WP_REST_Response( array( 'project' => $result ), 201 );
     }
 }
@@ -938,6 +1231,7 @@ class ProSliders_Dynamic_Generator {
   }
 
   function initSlider(root) {
+    if (root.getAttribute('data-ps-initialized') === '1') return;
     let config;
     try {
       config = JSON.parse(root.getAttribute('data-slider') || '{}');
@@ -945,16 +1239,21 @@ class ProSliders_Dynamic_Generator {
       return;
     }
     if (!config.slides || !config.slides.length) return;
+    root.setAttribute('data-ps-initialized', '1');
 
     let current = 0;
     let timer = null;
     let touchStartX = 0;
 
     const layout = config.layout || {};
+    const explicitMode = (root.getAttribute('data-layout-mode') || '').trim();
     const isFullWidth =
-      layout.mode === 'fullwidth' ||
-      root.classList.contains('alignfull') ||
-      root.classList.contains('ss-layout-fullwidth');
+      explicitMode === 'boxed'
+        ? false
+        : explicitMode === 'fullwidth' ||
+          layout.mode === 'fullwidth' ||
+          root.classList.contains('alignfull') ||
+          root.classList.contains('ss-layout-fullwidth');
     const rawThemeWidth = (root.getAttribute('data-theme-width') || '').trim();
     const safeThemeWidth = /^\\d+(?:\\.\\d+)?(?:px|rem|em|%)$/i.test(rawThemeWidth)
       ? rawThemeWidth
@@ -973,57 +1272,276 @@ class ProSliders_Dynamic_Generator {
           ? customMaxPx + 'px'
           : 'var(--wp--style--global--wide-size, var(--wp--style--global--content-size, ' + safeThemeWidth + '))';
       root.style.setProperty('--ss-content-max-width', resolvedMaxWidth);
+    } else {
+      root.classList.remove('ss-layout-fullwidth');
     }
 
     const stage = document.createElement('div');
     stage.className = 'ss-stage';
     root.appendChild(stage);
 
-    function getDeviceKey() {
-      const w = window.innerWidth || 1200;
-      if (w <= 640) return 'mobile';
-      if (w <= 1024) return 'tablet';
-      return 'desktop';
+    const FONT_FAMILIES = {
+      sans: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      serif: "Georgia, 'Times New Roman', serif",
+      mono: "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+      display: "'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif",
+    };
+
+    function clampPx(val, min, max, fallback) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.round(Math.min(max, Math.max(min, n)));
     }
 
-    function buildLayerElement(layer) {
-      const deviceKey = getDeviceKey();
-      const override = (layer.responsive && deviceKey !== 'desktop' && layer.responsive[deviceKey]) || {};
-      if (!layer.visible || override.hidden) return null;
+    function getDefaultWidthConfig(type, legacyWidth) {
+      const pct = typeof legacyWidth === 'number' && Number.isFinite(legacyWidth) ? legacyWidth : 40;
+      if (type === 'button') return { widthMode: 'auto', width: pct || 22, fixedWidthPx: 190, minWidthPx: 132, maxWidthPx: 320 };
+      if (type === 'heading') return { widthMode: 'range', width: pct || 58, fixedWidthPx: 540, minWidthPx: 220, maxWidthPx: 720 };
+      if (type === 'text') return { widthMode: 'range', width: pct || 50, fixedWidthPx: 460, minWidthPx: 200, maxWidthPx: 620 };
+      if (type === 'image' || type === 'video') return { widthMode: 'range', width: pct || 38, fixedWidthPx: 360, minWidthPx: 180, maxWidthPx: 560 };
+      if (type === 'progress') return { widthMode: 'range', width: pct || 42, fixedWidthPx: 360, minWidthPx: 180, maxWidthPx: 540 };
+      if (type === 'counter') return { widthMode: 'fixed', width: pct || 20, fixedWidthPx: 180, minWidthPx: 120, maxWidthPx: 280 };
+      if (type === 'shape') return { widthMode: 'fixed', width: pct || 22, fixedWidthPx: 220, minWidthPx: 80, maxWidthPx: 480 };
+      return { widthMode: 'percent', width: pct, fixedWidthPx: 320, minWidthPx: 160, maxWidthPx: 640 };
+    }
 
-      const x = override.x !== undefined ? override.x : layer.x;
-      const y = override.y !== undefined ? override.y : layer.y;
-      const width = override.width !== undefined ? override.width : layer.width;
-      const fontSize = override.fontSize !== undefined ? override.fontSize : (layer.style && layer.style.fontSize) || 16;
+    function computeAutoFontSize(baseSize, type, device) {
+      const base = Math.max(10, Number(baseSize) || 16);
+      if (device === 'desktop') return Math.round(base);
+      if (device === 'tablet') {
+        const tRatio = base >= 34 ? 0.82 : base >= 22 ? 0.88 : 0.94;
+        const tScaled = Math.round(base * tRatio);
+        const tFloor = type === 'heading' || type === 'counter' ? 20 : type === 'button' ? 13 : 12;
+        return Math.max(tFloor, Math.min(base, tScaled));
+      }
+      const mRatio = base >= 40 ? 0.6 : base >= 28 ? 0.68 : base >= 20 ? 0.78 : 0.88;
+      const mScaled = Math.round(base * mRatio);
+      const mFloor = type === 'heading' ? 20 : type === 'counter' ? 18 : type === 'button' ? 13 : 12;
+      const mCeil = type === 'heading' ? 34 : type === 'counter' ? 30 : 28;
+      return Math.max(mFloor, Math.min(Math.min(base, mCeil), mScaled));
+    }
 
+    function computeAutoPadding(basePad, device) {
+      const base = Math.max(0, Number(basePad) || 0);
+      if (device === 'desktop' || base === 0) return Math.round(base);
+      const ratio = device === 'tablet' ? 0.88 : 0.75;
+      return Math.max(base >= 8 ? 6 : 0, Math.round(base * ratio));
+    }
+
+    function computeAutoHeight(baseHeight, device) {
+      if (!Number.isFinite(baseHeight) || baseHeight <= 0) return undefined;
+      if (device === 'desktop') return Math.round(baseHeight);
+      const ratio = device === 'tablet' ? 0.85 : 0.72;
+      return Math.max(36, Math.round(baseHeight * ratio));
+    }
+
+    function getViewportMetrics() {
+      const box = root.querySelector('.ss-content-box') || root;
+      const containerW = (box && box.clientWidth) || root.clientWidth || window.innerWidth || 1200;
+      const winW = window.innerWidth || containerW;
+      const effW = Math.min(winW, containerW);
+      let device = 'desktop';
+      if (winW <= 640 || containerW <= 480) device = 'mobile';
+      else if (winW <= 1024 || containerW <= 860) device = 'tablet';
+      const baseline = device === 'mobile' ? 390 : device === 'tablet' ? 768 : Math.min(1200, config.width || 1200);
+      const fluidScale = Math.min(1, Math.max(0.76, effW / baseline));
+      return { device: device, fluidScale: fluidScale };
+    }
+
+    function resolveLayerForViewport(layer, device) {
+      const ov = (layer.responsive && device !== 'desktop' && layer.responsive[device]) || {};
+      const style = layer.style || {};
+      const defaults = getDefaultWidthConfig(layer.type, layer.width);
+      const widthMode = ov.widthMode || layer.widthMode || 'percent';
+      const width = ov.width !== undefined ? ov.width : (layer.width !== undefined ? layer.width : defaults.width);
+      const fixedWidthPx = clampPx(ov.fixedWidthPx !== undefined ? ov.fixedWidthPx : (layer.fixedWidthPx !== undefined ? layer.fixedWidthPx : defaults.fixedWidthPx), 40, 1600, defaults.fixedWidthPx);
+      const minWidthPx = clampPx(ov.minWidthPx !== undefined ? ov.minWidthPx : (layer.minWidthPx !== undefined ? layer.minWidthPx : defaults.minWidthPx), 40, 1400, defaults.minWidthPx);
+      const rawMax = clampPx(ov.maxWidthPx !== undefined ? ov.maxWidthPx : (layer.maxWidthPx !== undefined ? layer.maxWidthPx : defaults.maxWidthPx), 60, 1600, defaults.maxWidthPx);
+      const maxWidthPx = Math.max(minWidthPx, rawMax);
+      const fontSize = ov.fontSize !== undefined ? ov.fontSize : computeAutoFontSize(style.fontSize || 16, layer.type, device);
+      const lineHeight = ov.lineHeight !== undefined ? ov.lineHeight : (style.lineHeight || 1.25);
+      const textAlign = ov.textAlign !== undefined ? ov.textAlign : (style.textAlign || 'left');
+      const paddingX = ov.paddingX !== undefined ? ov.paddingX : computeAutoPadding(style.paddingX || 0, device);
+      const paddingY = ov.paddingY !== undefined ? ov.paddingY : computeAutoPadding(style.paddingY || 0, device);
+      const height = ov.height !== undefined ? ov.height : computeAutoHeight(layer.height, device);
+      return {
+        hidden: Boolean(ov.hidden),
+        x: ov.x !== undefined ? ov.x : (layer.x !== undefined ? layer.x : 10),
+        y: ov.y !== undefined ? ov.y : (layer.y !== undefined ? layer.y : 20),
+        widthMode: widthMode,
+        width: width,
+        fixedWidthPx: fixedWidthPx,
+        minWidthPx: minWidthPx,
+        maxWidthPx: maxWidthPx,
+        height: height,
+        fontSize: fontSize,
+        lineHeight: lineHeight,
+        textAlign: textAlign,
+        paddingX: paddingX,
+        paddingY: paddingY,
+      };
+    }
+
+    function applyResponsiveStylesToElement(el, layer, metrics) {
+      const geo = resolveLayerForViewport(layer, metrics.device);
+      if (!layer.visible || geo.hidden) {
+        el.style.display = 'none';
+        return;
+      }
+      el.style.display = layer.type === 'button' ? 'inline-flex' : (layer.type === 'video' ? 'flex' : '');
+      const scale = metrics.fluidScale;
+      const leftPct = Math.max(0, Math.min(95, Number(geo.x) || 0));
+      const avail = leftPct > 0 ? 'calc(100% - ' + leftPct + '%)' : '100%';
+      const fixedPx = Math.max(36, Math.round(geo.fixedWidthPx * scale));
+      const minPx = Math.max(36, Math.round(geo.minWidthPx * scale));
+      const maxPx = Math.max(minPx, Math.round(geo.maxWidthPx * scale));
+
+      el.style.left = leftPct + '%';
+      el.style.top = geo.y + '%';
+      el.style.minWidth = '';
+      if (geo.widthMode === 'auto') {
+        el.style.width = 'fit-content';
+        el.style.minWidth = 'min(' + avail + ', ' + minPx + 'px)';
+        el.style.maxWidth = 'min(' + avail + ', ' + maxPx + 'px)';
+      } else if (geo.widthMode === 'fixed') {
+        el.style.width = 'min(' + avail + ', ' + fixedPx + 'px)';
+        el.style.maxWidth = avail;
+      } else if (geo.widthMode === 'range') {
+        el.style.width = 'clamp(' + minPx + 'px, ' + geo.width + '%, ' + maxPx + 'px)';
+        el.style.maxWidth = avail;
+      } else {
+        el.style.width = 'min(' + avail + ', ' + geo.width + '%)';
+        el.style.maxWidth = avail;
+      }
+
+      const fontSize = Math.max(11, Math.round(geo.fontSize * scale));
+      const padX = Math.max(0, Math.round(geo.paddingX * scale));
+      const padY = Math.max(0, Math.round(geo.paddingY * scale));
+      el.style.fontSize = fontSize + 'px';
+      el.style.lineHeight = String(geo.lineHeight || 1.25);
+      el.style.textAlign = geo.textAlign || 'left';
+      el.style.padding = padY + 'px ' + padX + 'px';
+
+      if (layer.type === 'shape') {
+        el.style.minHeight = Math.max(32, Math.round((geo.height || 72) * scale)) + 'px';
+      } else if (layer.type === 'video') {
+        el.style.minHeight = Math.max(64, Math.round((geo.height || 140) * scale)) + 'px';
+      } else if (layer.type === 'image') {
+        const img = el.querySelector('img');
+        if (img) img.style.height = Math.max(48, Math.round((geo.height || 140) * scale)) + 'px';
+      } else if (layer.type === 'counter') {
+        const numNode = el.querySelector('.ss-counter-num');
+        const lblNode = el.querySelector('.ss-counter-lbl');
+        if (numNode) numNode.style.fontSize = Math.round(fontSize * 1.45) + 'px';
+        if (lblNode) lblNode.style.fontSize = Math.max(11, Math.round(fontSize * 0.48)) + 'px';
+      }
+    }
+
+    const boundLayers = [];
+
+    function buildLayerElement(layer, metrics) {
+      if (!layer || !layer.visible) return null;
       const el = document.createElement(layer.type === 'button' ? 'a' : 'div');
       el.className = 'ss-layer ss-anim-' + ((layer.animation && layer.animation.inEffect) || 'fade');
-      el.style.left = x + '%';
-      el.style.top = y + '%';
-      el.style.width = width + '%';
       el.style.zIndex = String(layer.zIndex || 1);
-      if (layer.style) {
-        el.style.color = layer.style.color || '#ffffff';
-        el.style.fontSize = fontSize + 'px';
-        el.style.fontWeight = String(layer.style.fontWeight || 500);
-        if (layer.style.backgroundColor && layer.style.backgroundColor !== 'transparent') {
-          el.style.backgroundColor = layer.style.backgroundColor;
-        }
-        if (layer.style.borderRadius) el.style.borderRadius = layer.style.borderRadius + 'px';
-        if (layer.style.paddingX || layer.style.paddingY) {
-          el.style.padding = (layer.style.paddingY || 0) + 'px ' + (layer.style.paddingX || 0) + 'px';
-        }
+
+      const style = layer.style || {};
+      el.style.color = style.color || '#ffffff';
+      el.style.fontFamily = FONT_FAMILIES[style.fontFamily] || FONT_FAMILIES.sans;
+      el.style.fontWeight = String(style.fontWeight || 500);
+      if (style.opacity !== undefined) el.style.opacity = String(style.opacity);
+      if (style.backgroundColor && style.backgroundColor !== 'transparent') {
+        el.style.backgroundColor = style.backgroundColor;
       }
+      if (style.borderWidth && style.borderColor && style.borderColor !== 'transparent') {
+        el.style.border = style.borderWidth + 'px solid ' + style.borderColor;
+      }
+      if (style.borderRadius) el.style.borderRadius = style.borderRadius + 'px';
+
       el.style.animationDuration = ((layer.animation && layer.animation.durationMs) || 700) + 'ms';
       el.style.animationDelay = ((layer.animation && layer.animation.delayMs) || 0) + 'ms';
+
       if (layer.type === 'button') {
         el.href = sanitizeSafeUrl(layer.subValue || '#', false) || '#';
-        el.style.display = 'inline-block';
-        el.style.textDecoration = 'none';
-        el.style.textAlign = 'center';
+        el.textContent = layer.content || 'Button';
+      } else if (layer.type === 'image') {
+        const safeSrc = sanitizeSafeUrl(layer.subValue || '', true);
+        if (safeSrc) {
+          const img = document.createElement('img');
+          img.src = safeSrc;
+          img.alt = layer.content || 'Slide image';
+          if (root.getAttribute('data-lazy') === '1') img.loading = 'lazy';
+          img.style.width = '100%';
+          img.style.objectFit = 'cover';
+          img.style.display = 'block';
+          img.style.borderRadius = (style.borderRadius || 4) + 'px';
+          el.appendChild(img);
+        } else {
+          el.textContent = layer.content || 'Image';
+        }
+      } else if (layer.type === 'counter') {
+        const num = document.createElement('div');
+        num.className = 'ss-counter-num';
+        num.style.fontWeight = '800';
+        num.style.lineHeight = '1.1';
+        num.textContent = String(layer.numericValue || 0) + (layer.subValue || '');
+        const lbl = document.createElement('div');
+        lbl.className = 'ss-counter-lbl';
+        lbl.style.opacity = '0.85';
+        lbl.textContent = layer.content || '';
+        el.appendChild(num);
+        el.appendChild(lbl);
+      } else if (layer.type === 'progress') {
+        const pct = Math.min(100, Math.max(0, Number(layer.numericValue) || 70));
+        const head = document.createElement('div');
+        head.style.display = 'flex';
+        head.style.justifyContent = 'space-between';
+        head.style.marginBottom = '4px';
+        const s1 = document.createElement('span');
+        s1.textContent = layer.content || 'Progress';
+        const s2 = document.createElement('span');
+        s2.textContent = pct + '%';
+        head.appendChild(s1);
+        head.appendChild(s2);
+        const track = document.createElement('div');
+        track.style.height = '8px';
+        track.style.borderRadius = '999px';
+        track.style.background = 'rgba(255,255,255,0.25)';
+        track.style.overflow = 'hidden';
+        const fill = document.createElement('div');
+        fill.style.width = pct + '%';
+        fill.style.height = '100%';
+        fill.style.background = '#3b82f6';
+        track.appendChild(fill);
+        el.appendChild(head);
+        el.appendChild(track);
+      } else if (layer.type === 'video') {
+        el.style.alignItems = 'center';
+        el.style.justifyContent = 'center';
+        if (!style.backgroundColor || style.backgroundColor === 'transparent') {
+          el.style.backgroundColor = 'rgba(15, 23, 42, 0.72)';
+        }
+        el.textContent = '▶ ' + (layer.content || 'Video');
+      } else if (layer.type === 'shape') {
+        // Pure visual block
+      } else {
+        el.textContent = layer.content || '';
       }
-      el.textContent = layer.content || '';
+
+      applyResponsiveStylesToElement(el, layer, metrics);
+      boundLayers.push({ el: el, layer: layer });
       return el;
+    }
+
+    function refreshAllLayers() {
+      const metrics = getViewportMetrics();
+      for (let i = boundLayers.length - 1; i >= 0; i--) {
+        if (!boundLayers[i].el.isConnected) {
+          boundLayers.splice(i, 1);
+          continue;
+        }
+        applyResponsiveStylesToElement(boundLayers[i].el, boundLayers[i].layer, metrics);
+      }
     }
 
     function renderStaticOverlay() {
@@ -1032,42 +1550,76 @@ class ProSliders_Dynamic_Generator {
       if (!config.staticOverlay || !config.staticOverlay.enabled || !Array.isArray(config.staticOverlay.layers) || !config.staticOverlay.layers.length) {
         return;
       }
+      const metrics = getViewportMetrics();
       const overlay = document.createElement('div');
       overlay.className = 'ss-static-overlay';
       overlay.setAttribute('aria-label', config.staticOverlay.title || 'Static Overlay');
       const overlayBox = document.createElement('div');
       overlayBox.className = 'ss-content-box';
       config.staticOverlay.layers.forEach(function (layer) {
-        const el = buildLayerElement(layer);
+        const el = buildLayerElement(layer, metrics);
         if (el) overlayBox.appendChild(el);
       });
       overlay.appendChild(overlayBox);
       root.appendChild(overlay);
     }
 
+    let dotsContainer = null;
+
+    function updateDots() {
+      if (!dotsContainer) return;
+      const dots = dotsContainer.querySelectorAll('.ss-dot');
+      dots.forEach(function (btn, idx) {
+        if (idx === current) {
+          btn.classList.add('is-active');
+          btn.setAttribute('aria-selected', 'true');
+        } else {
+          btn.classList.remove('is-active');
+          btn.setAttribute('aria-selected', 'false');
+        }
+      });
+    }
+
     function renderSlide(index) {
       const slide = config.slides[index];
       const frame = document.createElement('div');
       frame.className = 'ss-slide is-active';
-      const safeBgImg = slide.background && slide.background.type === 'image'
-        ? sanitizeSafeUrl(slide.background.imageUrl || '', true)
-        : '';
+      const bg = slide.background || {};
+      const safeBgImg = bg.type === 'image' ? sanitizeSafeUrl(bg.imageUrl || '', true) : '';
       if (safeBgImg) {
         frame.style.backgroundImage = 'url("' + safeBgImg + '")';
-        frame.style.backgroundPosition = (slide.background.focalX || 50) + '% ' + (slide.background.focalY || 50) + '%';
+        frame.style.backgroundPosition = (bg.focalX || 50) + '% ' + (bg.focalY || 50) + '%';
+      } else if (bg.type === 'color') {
+        frame.style.background = bg.color || '#0f172a';
       } else {
-        frame.style.background = (slide.background && slide.background.gradient) || '#0f172a';
+        frame.style.background = bg.gradient || '#0f172a';
+      }
+
+      if (bg.scrimOpacity && bg.scrimDirection !== 'none') {
+        const op = Math.min(0.85, Math.max(0, Number(bg.scrimOpacity) || 0));
+        const scrim = document.createElement('div');
+        scrim.className = 'ss-scrim';
+        if (bg.scrimDirection === 'left') {
+          scrim.style.background = 'linear-gradient(90deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)';
+        } else if (bg.scrimDirection === 'bottom') {
+          scrim.style.background = 'linear-gradient(0deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)';
+        } else {
+          scrim.style.background = 'rgba(15, 23, 42, ' + op + ')';
+        }
+        frame.appendChild(scrim);
       }
 
       const contentBox = document.createElement('div');
       contentBox.className = 'ss-content-box';
+      frame.appendChild(contentBox);
+      stage.replaceChildren(frame);
+
+      const metrics = getViewportMetrics();
       (slide.layers || []).forEach(function (layer) {
-        const el = buildLayerElement(layer);
+        const el = buildLayerElement(layer, metrics);
         if (el) contentBox.appendChild(el);
       });
-      frame.appendChild(contentBox);
-
-      stage.replaceChildren(frame);
+      updateDots();
     }
 
     function goTo(nextIdx) {
@@ -1078,12 +1630,14 @@ class ProSliders_Dynamic_Generator {
 
     if (config.controls && config.controls.arrows && config.slides.length > 1) {
       const prev = document.createElement('button');
+      prev.type = 'button';
       prev.className = 'ss-arrow ss-prev';
       prev.setAttribute('aria-label', 'Previous slide');
       prev.textContent = '‹';
       prev.onclick = function () { goTo(current - 1); };
 
       const next = document.createElement('button');
+      next.type = 'button';
       next.className = 'ss-arrow ss-next';
       next.setAttribute('aria-label', 'Next slide');
       next.textContent = '›';
@@ -1091,6 +1645,24 @@ class ProSliders_Dynamic_Generator {
 
       root.appendChild(prev);
       root.appendChild(next);
+    }
+
+    if (config.controls && config.controls.bullets && config.slides.length > 1) {
+      dotsContainer = document.createElement('div');
+      dotsContainer.className = 'ss-dots';
+      dotsContainer.setAttribute('role', 'tablist');
+      dotsContainer.setAttribute('aria-label', 'Slide navigation');
+      config.slides.forEach(function (s, idx) {
+        const dot = document.createElement('button');
+        dot.type = 'button';
+        dot.className = 'ss-dot' + (idx === 0 ? ' is-active' : '');
+        dot.setAttribute('role', 'tab');
+        dot.setAttribute('aria-selected', idx === 0 ? 'true' : 'false');
+        dot.setAttribute('aria-label', 'Go to slide ' + (idx + 1));
+        dot.onclick = function () { goTo(idx); };
+        dotsContainer.appendChild(dot);
+      });
+      root.appendChild(dotsContainer);
     }
 
     if (config.controls && config.controls.touchSwipe) {
@@ -1115,22 +1687,50 @@ class ProSliders_Dynamic_Generator {
 
     renderSlide(0);
     renderStaticOverlay();
+
+    let resizeTimer = null;
+    const scheduleRefresh = function () {
+      if (resizeTimer) window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(refreshAllLayers, 60);
+    };
+    window.addEventListener('resize', scheduleRefresh, { passive: true });
+    window.addEventListener('orientationchange', scheduleRefresh, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(scheduleRefresh);
+      ro.observe(root);
+    }
   }
 
-  document.addEventListener('DOMContentLoaded', function () {
+  function bootAll() {
     document.querySelectorAll('.prosliders-root').forEach(initSlider);
-  });
+  }
+
+  window.ProSlidersInit = bootAll;
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootAll);
+  } else {
+    bootAll();
+  }
 })();
 `;
 
   const frontendCss = `/* ${config.pluginName} Frontend Stylesheet v${config.version} */
 .prosliders-root {
   position: relative;
+  box-sizing: border-box;
   width: 100%;
   height: var(--ss-height-desktop, 580px);
   overflow: hidden;
   border-radius: 0;
   background-color: #0f172a;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.prosliders-root *,
+.prosliders-root *::before,
+.prosliders-root *::after {
+  box-sizing: border-box;
 }
 
 .prosliders-root.alignwide {
@@ -1143,8 +1743,10 @@ class ProSliders_Dynamic_Generator {
 .prosliders-root.ss-layout-fullwidth {
   width: 100vw;
   max-width: 100vw;
-  margin-left: calc(50% - 50vw);
-  margin-right: calc(50% - 50vw);
+  left: 50%;
+  right: 50%;
+  margin-left: -50vw;
+  margin-right: -50vw;
 }
 
 @media (max-width: 1024px) {
@@ -1159,6 +1761,14 @@ class ProSliders_Dynamic_Generator {
   position: absolute;
   inset: 0;
   background-size: cover;
+  background-position: center;
+}
+
+.ss-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .ss-content-box {
@@ -1167,6 +1777,7 @@ class ProSliders_Dynamic_Generator {
   height: 100%;
   margin-left: auto;
   margin-right: auto;
+  z-index: 5;
 }
 
 .prosliders-root.ss-layout-fullwidth .ss-content-box,
@@ -1189,9 +1800,38 @@ class ProSliders_Dynamic_Generator {
   pointer-events: auto;
 }
 
-.ss-layer {
+.prosliders-root .ss-layer {
   position: absolute;
+  margin: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  font-style: normal;
+  text-transform: none;
+  letter-spacing: normal;
   animation-fill-mode: both;
+}
+
+.prosliders-root a.ss-layer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.prosliders-root a.ss-layer:hover {
+  opacity: 0.92;
+}
+
+.prosliders-root a.ss-layer:focus-visible,
+.prosliders-root .ss-arrow:focus-visible,
+.prosliders-root .ss-dot:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
 }
 
 .ss-anim-fade { animation-name: ssFade; }
@@ -1211,15 +1851,63 @@ class ProSliders_Dynamic_Generator {
   z-index: 25;
   width: 44px;
   height: 44px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
   background: rgba(15, 23, 42, 0.6);
   color: #ffffff;
   font-size: 24px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
 }
 .ss-prev { left: 16px; }
 .ss-next { right: 16px; }
+
+@media (max-width: 640px) {
+  .ss-arrow {
+    top: auto;
+    bottom: 12px;
+    transform: none;
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+  .ss-prev { left: 12px; }
+  .ss-next { right: 12px; }
+}
+
+.ss-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.ss-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.ss-dot.is-active {
+  background: #ffffff;
+  transform: scale(1.2);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ss-layer { animation-duration: 0.01ms !important; }
@@ -1246,9 +1934,22 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Added consistent per-device Layer Width Sizing across ProSliders Studio, WordPress Admin Builder, Gutenberg Block Preview, and Frontend runtime with four modes: Auto, Fixed (px), Percent (%), and Min-Max Range (clamp) plus smart defaults per layer type and edge-safe clamping.
+* Added all-screen responsive typography and element scaling for Desktop, Tablet, and Mobile: automatic proportional font, padding, and media height scaling when overrides are unset, container-aware fluid scaling on intermediate screens, per-device Line Height, Text Align, Padding, and Height overrides, one-click 'Auto-Fit Slide' layout helper, and WordPress theme CSS typography isolation.
+* Brought WordPress Admin Builder into visual parity with ProSliders Studio: identical 3-pane layout (256px / 1fr / 310px), crisp inline SVG vector icons, segmented device and width controls, Undo/Redo stack, grid toggle, checkerboard Static Overlay card, canvas width/font badges, and dark Studio-style responsive Live Preview modal.
+* Hardened PHP REST sanitization for all new width sizing and per-device responsive typography fields.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.6.0 =
+* Added automatic upgrade migration and Studio bundle auto-merge on plugin replacement (via init + upgrader_process_complete) so replacing an older plugin ZIP immediately applies new settings and updated Studio sliders while preserving WordPress-only sliders.
+* Added a manual 'Sync Studio Bundle' tool (Merge Updates or Replace All) in WordPress Admin backed by an administrator-only REST route, plus visible plugin version and sync status readouts.
+* Added automatic per-file cache-busting asset versioning (version + build ID + filemtime) and WordPress option cache flushing so updated Admin, Gutenberg, and Frontend scripts load immediately after plugin upgrades.
+* Improved Gutenberg Block Inspector visibility: opened 'Layout & Content Width' by default, added an explicit per-block 'Block Layout Mode' (Inherit / Boxed / Full Width) override that works even on themes without alignfull support, and disabled stale REST caching.
+* Made frontend initialization safe for deferred/delayed JavaScript loaders (document.readyState boot guard) and hardened full-width breakout styling across classic and block themes.
+
+= 1.5.0 =
 * Added Full-Width slider layout with boxed website content container so slide backgrounds stretch edge-to-edge while slide layers (text, buttons, media) and Static Overlay stay centered within the WordPress theme content width (via theme.json / $content_width) or a custom max width (640-1920px).
 * Added Layout & Content Width controls in the WP Admin visual builder (with dashed canvas safe-area guides) and per-block Content Width overrides in the Gutenberg Block Inspector.
-* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
 
 = 1.4.0 =
 * Upgraded the Gutenberg 'ProSliders' block (prosliders/slider) with an interactive live slider preview, slide navigation arrows/dots, and stationary Static Overlay rendering directly inside the WordPress Block Editor.
@@ -1271,7 +1972,7 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
     {
       path: `${slug}/${slug}.php`,
       language: 'php',
-      description: 'Main WordPress plugin bootstrap, shortcodes, REST CRUD API, and WP Admin hooks',
+      description: 'Main WordPress plugin bootstrap, upgrade auto-merge, shortcodes, REST CRUD & Sync API, and WP Admin hooks',
       content: mainPhp,
     },
     {
@@ -1283,14 +1984,14 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
     {
       path: `${slug}/assets/css/prosliders-frontend.css`,
       language: 'css',
-      description: 'Responsive breakpoints, keyframe animations, and WCAG focus styles',
+      description: 'Responsive breakpoints, full-width boxed-content layout, keyframe animations, and WCAG focus styles',
       content: frontendCss,
     },
     {
       path: `${slug}/data/bundled-sliders.json`,
       language: 'json',
-      description: `Pre-bundled JSON definitions for ${projects.length} studio slider(s)`,
-      content: JSON.stringify(projects, null, 2),
+      description: `Pre-bundled JSON definitions for ${projects.length} studio slider(s) (Build ${buildId})`,
+      content: bundledJson,
     },
     {
       path: `${slug}/readme.txt`,

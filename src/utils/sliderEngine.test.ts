@@ -2,17 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import JSZip from 'jszip';
 import {
+  autoFitSlideLayersForDevice,
   clampContentMaxWidth,
+  computeAutoResponsiveFontSize,
+  computeLayerWidthCss,
   createBlankProject,
   createDefaultLayer,
   createDefaultStaticOverlay,
   duplicateLayer,
   duplicateSlide,
+  formatLayerWidthLabel,
+  getDefaultLayerWidthConfig,
   getTimelineTotalDurationMs,
   reorderArray,
+  resetLayerDeviceOverrides,
   resolveLayerForDevice,
   resolveSliderLayout,
   updateLayerPositionForDevice,
+  updateLayerWidthConfigForDevice,
 } from './sliderReducer';
 import {
   createSampleSS3ArchiveBytes,
@@ -38,6 +45,100 @@ test('sliderReducer resolves per-device overrides and updates positions safely',
   assert.equal(movedMobile.x, layer.x); // desktop unchanged
   assert.equal(movedMobile.responsive.mobile?.x, 95); // clamped upper bound
   assert.equal(movedMobile.responsive.mobile?.y, 0); // clamped lower bound
+});
+
+test('sliderReducer provides smart default width modes per layer type and computes edge-safe CSS', () => {
+  assert.equal(getDefaultLayerWidthConfig('button').widthMode, 'auto');
+  assert.equal(getDefaultLayerWidthConfig('heading').widthMode, 'range');
+  assert.equal(getDefaultLayerWidthConfig('text').widthMode, 'range');
+  assert.equal(getDefaultLayerWidthConfig('image').widthMode, 'range');
+  assert.equal(getDefaultLayerWidthConfig('video').widthMode, 'range');
+  assert.equal(getDefaultLayerWidthConfig('progress').widthMode, 'range');
+  assert.equal(getDefaultLayerWidthConfig('counter').widthMode, 'fixed');
+  assert.equal(getDefaultLayerWidthConfig('shape').widthMode, 'fixed');
+
+  // Legacy layer without widthMode stays backward compatible in percent mode
+  const legacyHeading = createDefaultLayer('heading', 0);
+  delete legacyHeading.widthMode;
+  const legacyGeo = resolveLayerForDevice(legacyHeading, 'desktop');
+  assert.equal(legacyGeo.widthMode, 'percent');
+  const legacyCss = computeLayerWidthCss(legacyGeo);
+  assert.equal(legacyCss.width, 'min(calc(100% - 7%), 56%)');
+  assert.equal(legacyCss.maxWidth, 'calc(100% - 7%)');
+
+  // Range mode with min > max self-heals max >= min
+  const rangeLayer = updateLayerWidthConfigForDevice(
+    createDefaultLayer('heading', 0),
+    'desktop',
+    { widthMode: 'range', width: 60, minWidthPx: 420, maxWidthPx: 260 }
+  );
+  const rangeGeo = resolveLayerForDevice(rangeLayer, 'desktop');
+  assert.equal(rangeGeo.widthMode, 'range');
+  assert.equal(rangeGeo.minWidthPx, 420);
+  assert.equal(rangeGeo.maxWidthPx, 420);
+  const rangeCss = computeLayerWidthCss(rangeGeo);
+  assert.equal(rangeCss.width, 'clamp(420px, 60%, 420px)');
+  assert.equal(formatLayerWidthLabel(rangeGeo), '420–420px');
+
+  // Fixed & Auto modes
+  const fixedLayer = updateLayerWidthConfigForDevice(
+    createDefaultLayer('counter', 0),
+    'tablet',
+    { widthMode: 'fixed', fixedWidthPx: 240 }
+  );
+  const fixedTablet = resolveLayerForDevice(fixedLayer, 'tablet');
+  assert.equal(fixedTablet.widthMode, 'fixed');
+  assert.equal(fixedTablet.fixedWidthPx, 240);
+  assert.equal(computeLayerWidthCss(fixedTablet).width, 'min(calc(100% - 68%), 240px)');
+
+  const btnLayer = createDefaultLayer('button', 0);
+  const btnGeo = resolveLayerForDevice(btnLayer, 'desktop');
+  assert.equal(btnGeo.widthMode, 'auto');
+  const btnCss = computeLayerWidthCss(btnGeo);
+  assert.equal(btnCss.width, 'fit-content');
+  assert.match(String(btnCss.minWidth), /min\(calc\(100% - 7%\), 140px\)/);
+  assert.match(String(btnCss.maxWidth), /min\(calc\(100% - 7%\), 320px\)/);
+});
+
+test('sliderReducer auto-scales unset tablet/mobile typography and auto-fits slides cleanly', () => {
+  const heading = createDefaultLayer('heading', 0);
+  heading.style.fontSize = 52;
+  heading.responsive = {}; // no explicit overrides
+
+  const tabletAuto = resolveLayerForDevice(heading, 'tablet');
+  const mobileAuto = resolveLayerForDevice(heading, 'mobile');
+  assert.equal(tabletAuto.isAutoFontSize, true);
+  assert.equal(mobileAuto.isAutoFontSize, true);
+  assert.ok(tabletAuto.fontSize < 52 && tabletAuto.fontSize >= 20);
+  assert.ok(mobileAuto.fontSize <= 34 && mobileAuto.fontSize >= 20);
+  assert.equal(computeAutoResponsiveFontSize(14, 'text', 'mobile'), 12);
+
+  // Explicit override takes precedence and reset restores auto
+  heading.responsive.mobile = { fontSize: 29, paddingX: 16, textAlign: 'center' };
+  const overridden = resolveLayerForDevice(heading, 'mobile');
+  assert.equal(overridden.isAutoFontSize, false);
+  assert.equal(overridden.fontSize, 29);
+  assert.equal(overridden.textAlign, 'center');
+  assert.equal(overridden.hasDeviceOverrides, true);
+
+  const reset = resetLayerDeviceOverrides(heading, 'mobile');
+  assert.equal(resolveLayerForDevice(reset, 'mobile').isAutoFontSize, true);
+  assert.equal(resolveLayerForDevice(reset, 'mobile').hasDeviceOverrides, false);
+
+  // Auto-Fit Slide arranges layers cleanly for mobile without altering desktop geometry
+  const project = createBlankProject('Responsive Test');
+  const desktopSnapshot = structuredClone(project.slides[0].layers.map((l) => ({ x: l.x, y: l.y, w: l.width })));
+  const fittedMobile = autoFitSlideLayersForDevice(project.slides[0].layers, 'mobile');
+  assert.deepEqual(
+    fittedMobile.map((l) => ({ x: l.x, y: l.y, w: l.width })),
+    desktopSnapshot
+  );
+  for (const lyr of fittedMobile) {
+    const mGeo = resolveLayerForDevice(lyr, 'mobile');
+    assert.ok(mGeo.x >= 0 && mGeo.x <= 80);
+    assert.ok(mGeo.y >= 0 && mGeo.y <= 90);
+    assert.ok(mGeo.fontSize >= 12 && mGeo.fontSize <= 34);
+  }
 });
 
 test('sliderReducer resolves full-width layout defaults and clamps content max width', () => {
@@ -146,7 +247,7 @@ test('ss3Parser rejects empty or malformed files with actionable errors', async 
   );
 });
 
-test('wpPluginGenerator creates valid WordPress 6.7+ v1.5.0 plugin with full-width boxed content layout', async () => {
+test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width sizing, responsive scaling, and Studio parity', async () => {
   const projects = createInitialProjects();
   const files = generateWordPressPluginFiles(projects, DEFAULT_WP_PLUGIN_CONFIG);
   const paths = files.map((f) => f.path);
@@ -164,21 +265,36 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.5.0 plugin with full-wid
 
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.5\.0/);
+  assert.match(mainPhp.content, /Version:\s+1\.7\.0/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
+  assert.match(mainPhp.content, /define\(\s*'PROSLIDERS_BUILD_ID',\s*'[a-f0-9]{8}'\s*\)/);
+  assert.match(mainPhp.content, /PROSLIDERS_DB_VERSION_KEY/);
+  assert.match(mainPhp.content, /PROSLIDERS_BUNDLE_HASH_KEY/);
+  assert.match(mainPhp.content, /maybe_upgrade/);
+  assert.match(mainPhp.content, /upgrader_process_complete/);
+  assert.match(mainPhp.content, /sync_bundled_sliders/);
+  assert.match(mainPhp.content, /get_asset_version/);
+  assert.match(mainPhp.content, /filemtime/);
+  assert.match(mainPhp.content, /wp_cache_delete/);
+  assert.match(mainPhp.content, /\/sync-bundled/);
+  assert.match(mainPhp.content, /Cache-Control/);
   assert.match(mainPhp.content, /add_shortcode\(\s*'prosliders'/);
   assert.match(mainPhp.content, /add_shortcode\(\s*'smartslider3'/);
   assert.match(mainPhp.content, /wp_enqueue_media\(\)/);
   assert.match(mainPhp.content, /wp_localize_script\(\s*'prosliders-admin-editor',\s*'ProSlidersAdmin'/);
   assert.match(mainPhp.content, /wp_localize_script\(\s*'prosliders-block-editor',\s*'ProSlidersBlock'/);
+  assert.match(mainPhp.content, /'bundledCount'/);
+  assert.match(mainPhp.content, /'syncMeta'/);
   assert.match(mainPhp.content, /'editor_style'\s*=>\s*'prosliders-block-editor'/);
   assert.match(mainPhp.content, /'align'\s*=>\s*array\(\s*'wide',\s*'full'\s*\)/);
+  assert.match(mainPhp.content, /'layoutMode'/);
   assert.match(mainPhp.content, /'desktopHeight'/);
   assert.match(mainPhp.content, /'contentWidthMode'/);
   assert.match(mainPhp.content, /'contentMaxWidth'/);
   assert.match(mainPhp.content, /get_theme_content_width/);
   assert.match(mainPhp.content, /wp_get_global_settings/);
   assert.match(mainPhp.content, /data-theme-width=/);
+  assert.match(mainPhp.content, /data-layout-mode=/);
   assert.match(mainPhp.content, /ss-layout-fullwidth/);
   assert.match(mainPhp.content, /id="prosliders-admin-root"/);
   assert.match(mainPhp.content, /'methods'\s*=>\s*'PUT'/);
@@ -186,30 +302,67 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.5.0 plugin with full-wid
   assert.match(mainPhp.content, /\/import-ss3/);
   assert.match(mainPhp.content, /current_user_can\(\s*'manage_options'\s*\)/);
   assert.match(mainPhp.content, /current_user_can\(\s*'edit_posts'\s*\)/);
+  // v1.7.0 PHP sanitization of widthMode and per-device responsive typography fields
+  assert.match(mainPhp.content, /\$allowed_width_modes\s*=\s*array\(\s*'percent',\s*'fixed',\s*'range',\s*'auto'\s*\)/);
+  assert.match(mainPhp.content, /\$clean_ov\['widthMode'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['fixedWidthPx'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['minWidthPx'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['maxWidthPx'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['lineHeight'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['textAlign'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['paddingX'\]/);
+  assert.match(mainPhp.content, /\$clean_ov\['paddingY'\]/);
+
+  // Modifying a slider changes the embedded PROSLIDERS_BUILD_ID so re-exports trigger auto-merge
+  const modifiedProjects = structuredClone(projects);
+  modifiedProjects[0].name = 'Updated Studio Hero';
+  const modifiedPhp = generateWordPressPluginFiles(modifiedProjects, DEFAULT_WP_PLUGIN_CONFIG).find((f) =>
+    f.path.endsWith('prosliders.php')
+  )!;
+  const origBuildMatch = mainPhp.content.match(/PROSLIDERS_BUILD_ID',\s*'([a-f0-9]{8})'/);
+  const modBuildMatch = modifiedPhp.content.match(/PROSLIDERS_BUILD_ID',\s*'([a-f0-9]{8})'/);
+  assert.ok(origBuildMatch && modBuildMatch);
+  assert.notEqual(origBuildMatch[1], modBuildMatch[1]);
 
   const blockJs = files.find((f) => f.path.endsWith('prosliders-block.js'))!;
   assert.match(blockJs.content, /BlockControls/);
   assert.match(blockJs.content, /InspectorControls/);
   assert.match(blockJs.content, /isPreviewExample/);
   assert.match(blockJs.content, /align:\s*\['wide',\s*'full'\]/);
+  assert.match(blockJs.content, /layoutMode:\s*\{\s*type:\s*'string'/);
+  assert.match(blockJs.content, /Block Layout Mode/);
+  assert.match(blockJs.content, /title:\s*'Layout & Content Width',\s*initialOpen:\s*true/);
+  assert.match(blockJs.content, /\/prosliders\/v1\/sliders\?_ts=/);
   assert.match(blockJs.content, /ps-gutenberg-static-overlay/);
   assert.match(blockJs.content, /ps-gutenberg-content-box/);
-  assert.match(blockJs.content, /Layout & Content Width/);
   assert.match(blockJs.content, /Responsive Height Override/);
+  assert.match(blockJs.content, /computePreviewWidthCss/);
+  assert.match(blockJs.content, /computeAutoFontSize/);
+  assert.match(blockJs.content, /ResizeObserver/);
   assert.match(blockJs.content, /edit=/);
   assert.doesNotMatch(blockJs.content, /dangerouslySetInnerHTML|\.innerHTML\s*=/);
 
   const blockCss = files.find((f) => f.path.endsWith('prosliders-block-editor.css'))!;
   assert.match(blockCss.content, /\.ps-gutenberg-static-overlay/);
   assert.match(blockCss.content, /\.ps-gutenberg-content-box/);
+  assert.match(blockCss.content, /overflow-wrap:\s*break-word/);
 
   const adminJs = files.find((f) => f.path.endsWith('prosliders-admin-editor.js'))!;
   assert.match(adminJs.content, /window\.wp\.media/);
   assert.match(adminJs.content, /is-fullscreen/);
   assert.match(adminJs.content, /Static Overlay/);
+  assert.match(adminJs.content, /Sync Studio Bundle/);
+  assert.match(adminJs.content, /sync-bundled/);
+  assert.match(adminJs.content, /Merge Updates \(Recommended\)/);
+  assert.match(adminJs.content, /Replace All with Bundle/);
+  assert.match(adminJs.content, /Full Width/);
   assert.match(adminJs.content, /ps-content-box/);
   assert.match(adminJs.content, /ps-safe-guides/);
   assert.match(adminJs.content, /Layout Width Mode/);
+  assert.match(adminJs.content, /ps-segmented/);
+  assert.match(adminJs.content, /ps-layer-badge/);
+  assert.match(adminJs.content, /Auto-Fit Slide/);
+  assert.match(adminJs.content, /widthMode/);
   assert.match(adminJs.content, /X-WP-Nonce/);
   assert.match(adminJs.content, /params\.get\('edit'\)/);
   assert.doesNotMatch(adminJs.content, /\.innerHTML\s*=/);
@@ -217,12 +370,20 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.5.0 plugin with full-wid
   const adminCss = files.find((f) => f.path.endsWith('prosliders-admin-editor.css'))!;
   assert.match(adminCss.content, /\.prosliders-admin-app\.is-fullscreen/);
   assert.match(adminCss.content, /\.ps-safe-guides/);
+  assert.match(adminCss.content, /\.ps-segmented/);
+  assert.match(adminCss.content, /256px minmax\(0, 1fr\) 310px/);
 
   const frontendJs = files.find((f) => f.path.endsWith('prosliders-frontend.js'))!;
   assert.match(frontendJs.content, /renderStaticOverlay/);
   assert.match(frontendJs.content, /ss-static-overlay/);
   assert.match(frontendJs.content, /ss-content-box/);
   assert.match(frontendJs.content, /--ss-content-max-width/);
+  assert.match(frontendJs.content, /document\.readyState === 'loading'/);
+  assert.match(frontendJs.content, /data-ps-initialized/);
+  assert.match(frontendJs.content, /data-layout-mode/);
+  assert.match(frontendJs.content, /resolveLayerForViewport/);
+  assert.match(frontendJs.content, /applyResponsiveStylesToElement/);
+  assert.match(frontendJs.content, /ResizeObserver/);
   assert.doesNotMatch(frontendJs.content, /\.innerHTML\s*=/);
 
   const frontendCss = files.find((f) => f.path.endsWith('prosliders-frontend.css'))!;
@@ -230,7 +391,10 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.5.0 plugin with full-wid
   assert.match(frontendCss.content, /\.ss-static-overlay\s+\.ss-layer\s*\{[\s\S]*pointer-events:\s*auto;/);
   assert.match(frontendCss.content, /\.prosliders-root\.alignwide/);
   assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-fullwidth/);
+  assert.match(frontendCss.content, /margin-left:\s*-50vw;/);
   assert.match(frontendCss.content, /\.ss-content-box/);
+  assert.match(frontendCss.content, /\.prosliders-root \.ss-layer/);
+  assert.match(frontendCss.content, /min-height:\s*40px/);
 
   const ss3Php = files.find((f) => f.path.endsWith('class-ss3-importer.php'))!;
   assert.match(ss3Php.content, /static-slide/);
