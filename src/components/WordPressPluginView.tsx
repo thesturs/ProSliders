@@ -88,8 +88,9 @@ export function WordPressPluginView({
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
             Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
-            installable WordPress {config.testedUpTo}+ plugin archive complete with Gutenberg
-            blocks, shortcodes, REST endpoints, dynamic WP_Query generation, and native PHP{' '}
+            installable WordPress {config.testedUpTo}+ plugin archive with a built-in WP Admin
+            visual editor, full-width sliders with boxed theme or custom content width, an
+            interactive live-preview Gutenberg block, and{' '}
             <code className="font-mono text-xs">.ss3</code> import.
           </p>
         </div>
@@ -203,7 +204,8 @@ export function WordPressPluginView({
               <h3 className="text-xs font-semibold text-slate-800">Bundled Modules</h3>
               {(
                 [
-                  ['includeGutenbergBlock', 'Gutenberg Block (prosliders/slider)'],
+                  ['includeAdminEditor', 'Built-In WP Admin Visual Editor'],
+                  ['includeGutenbergBlock', 'Gutenberg Block with Live Preview (prosliders/slider)'],
                   ['includeSS3Importer', 'Native PHP Smart Slider 3 (.ss3) Importer'],
                   ['includeDynamicGenerator', 'WP_Query & WooCommerce Dynamic Slides'],
                   ['lazyLoadImages', 'Native Image Lazy-Loading'],
@@ -223,6 +225,29 @@ export function WordPressPluginView({
                 </label>
               ))}
             </div>
+          </div>
+
+          {/* Opening the Editor in WordPress */}
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-3">
+            <h2 className="text-sm font-bold text-slate-900">Opening the Editor in WordPress</h2>
+            <ol className="list-decimal space-y-2 pl-4 text-xs text-slate-600 leading-relaxed">
+              <li>
+                Upload and activate{' '}
+                <code className="font-mono text-[11px] text-slate-800">
+                  {config.pluginSlug || 'prosliders'}-v{config.version}.zip
+                </code>{' '}
+                under <strong>Plugins → Add New → Upload Plugin</strong>.
+              </li>
+              <li>
+                Open <strong>{config.pluginName || 'ProSliders'}</strong> in the WordPress Admin
+                sidebar (Administrators only) and click <strong>Open Builder</strong> on any slider.
+              </li>
+              <li>
+                In any post or page, insert the <strong>{config.pluginName || 'ProSliders'}</strong>{' '}
+                Gutenberg block for an interactive live preview with wide/full alignment,
+                per-block responsive heights, and a one-click <strong>Edit Slider</strong> button.
+              </li>
+            </ol>
           </div>
 
           {/* Embed Snippets */}
@@ -325,9 +350,9 @@ export function WordPressPluginView({
             {/* Source Viewer */}
             {activeFile && (
               <div className="flex flex-1 flex-col min-w-0 bg-slate-950 text-slate-100">
-                <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-xs text-slate-400">
-                  <span className="font-mono truncate">{activeFile.path}</span>
-                  <span className="hidden sm:inline shrink-0 ml-4">{activeFile.description}</span>
+                <div className="flex items-center justify-between gap-4 border-b border-slate-800 px-4 py-2.5 text-xs text-slate-400">
+                  <span className="font-mono shrink-0 text-slate-200">{activeFile.path}</span>
+                  <span className="hidden sm:inline truncate text-right">{activeFile.description}</span>
                 </div>
                 <pre className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-slate-200 max-h-[540px]">
                   <code>{activeFile.content}</code>

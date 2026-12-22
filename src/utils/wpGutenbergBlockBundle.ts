@@ -1,0 +1,939 @@
+import type { WordPressPluginConfig } from './wpPluginGenerator';
+
+function escapeJsSingleQuoted(str: string): string {
+  return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): string {
+  return `/* ${config.pluginName} Gutenberg Block Editor Styles v${config.version} */
+.prosliders-block-editor-wrap {
+  position: relative;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.prosliders-block-editor-wrap *,
+.prosliders-block-editor-wrap *::before,
+.prosliders-block-editor-wrap *::after {
+  box-sizing: border-box;
+}
+
+.ps-gutenberg-stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: #0f172a;
+  border: 1px solid #e2e8f0;
+  user-select: none;
+}
+
+.ps-gutenberg-slide {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  transition: opacity 180ms ease;
+}
+
+.ps-gutenberg-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.ps-gutenberg-content-box {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin: 0 auto;
+  z-index: 5;
+}
+
+.ps-gutenberg-layer {
+  position: absolute;
+  line-height: 1.25;
+}
+
+.ps-gutenberg-static-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.ps-gutenberg-static-overlay .ps-gutenberg-content-box {
+  pointer-events: none;
+}
+
+.ps-gutenberg-static-overlay .ps-gutenberg-layer {
+  pointer-events: auto;
+}
+
+.ps-gutenberg-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(15, 23, 42, 0.68);
+  color: #ffffff;
+  font-size: 22px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.ps-gutenberg-arrow:hover {
+  background: rgba(15, 23, 42, 0.88);
+}
+
+.ps-gutenberg-arrow:focus-visible,
+.ps-gutenberg-dot:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.ps-gutenberg-prev {
+  left: 14px;
+}
+
+.ps-gutenberg-next {
+  right: 14px;
+}
+
+.ps-gutenberg-dots {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.ps-gutenberg-dot {
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.ps-gutenberg-dot.is-active {
+  background: #ffffff;
+  transform: scale(1.2);
+}
+
+.ps-gutenberg-footer-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  font-size: 12px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-gutenberg-stage.has-footer {
+  border-radius: 6px 6px 0 0;
+}
+
+.ps-gutenberg-footer-title {
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.ps-gutenberg-overlay-note {
+  color: #4f46e5;
+  font-weight: 600;
+}
+
+.ps-gutenberg-skeleton {
+  width: 100%;
+  height: 360px;
+  border-radius: 6px;
+  border: 1px solid #e2e8f0;
+  background: #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.ps-gutenberg-inspector-meta {
+  font-size: 12px;
+  color: #64748b;
+  margin: 0 0 12px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-gutenberg-inspector-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-gutenberg-slide,
+  .ps-gutenberg-arrow,
+  .ps-gutenberg-dot {
+    transition: none !important;
+  }
+}
+`;
+}
+
+export function generateGutenbergBlockJs(config: WordPressPluginConfig): string {
+  const pluginName = escapeJsSingleQuoted(config.pluginName);
+
+  return `/**
+ * ${config.pluginName} Gutenberg Block with Live Interactive Preview v${config.version}
+ * Supports Block Inserter preview card, BlockControls toolbar, InspectorControls,
+ * Wide/Full alignment, per-block responsive height overrides, and Edit Slider deep-link.
+ */
+(function (wp) {
+  'use strict';
+
+  if (!wp || !wp.blocks || !wp.element || !wp.components || !wp.blockEditor) {
+    return;
+  }
+
+  var registerBlockType = wp.blocks.registerBlockType;
+  var el = wp.element.createElement;
+  var Fragment = wp.element.Fragment;
+  var useEffect = wp.element.useEffect;
+  var useState = wp.element.useState;
+  var useCallback = wp.element.useCallback;
+
+  var useBlockProps = wp.blockEditor.useBlockProps || function (extra) { return extra || {}; };
+  var BlockControls = wp.blockEditor.BlockControls;
+  var InspectorControls = wp.blockEditor.InspectorControls;
+
+  var SelectControl = wp.components.SelectControl;
+  var TextControl = wp.components.TextControl;
+  var Placeholder = wp.components.Placeholder;
+  var Spinner = wp.components.Spinner;
+  var Button = wp.components.Button;
+  var PanelBody = wp.components.PanelBody;
+  var ToolbarGroup = wp.components.ToolbarGroup;
+  var ToolbarButton = wp.components.ToolbarButton;
+
+  var blockCfg = window.ProSlidersBlock || {};
+
+  function sanitizeSafeUrl(raw, allowImageData) {
+    if (typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!trimmed || /[\\r\\n"'()]/.test(trimmed)) return '';
+    if (trimmed.startsWith('#') || trimmed.startsWith('/')) return trimmed;
+    if (allowImageData && /^data:image\\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    try {
+      var parsed = new URL(trimmed, window.location.origin);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href;
+      }
+    } catch (e) {
+      return '';
+    }
+    return '';
+  }
+
+  function clampHeight(val) {
+    var n = parseInt(val, 10);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(1200, Math.max(200, n));
+  }
+
+  function clampContentMaxWidth(val) {
+    var n = parseInt(val, 10);
+    if (!Number.isFinite(n) || n <= 0) return 0;
+    return Math.min(1920, Math.max(640, n));
+  }
+
+  function buildEditUrl(slider) {
+    var base = blockCfg.adminUrl || 'admin.php?page=${config.pluginSlug.replace(/[^a-z0-9-]/gi, '-').toLowerCase() || 'prosliders'}';
+    if (!slider || !slider.id) return base;
+    var sep = base.indexOf('?') >= 0 ? '&' : '?';
+    return base + sep + 'edit=' + encodeURIComponent(String(slider.id));
+  }
+
+  function getSlideBgStyle(bg) {
+    if (!bg) return { background: '#0f172a' };
+    var safeImg = bg.type === 'image' ? sanitizeSafeUrl(bg.imageUrl || '', true) : '';
+    if (safeImg) {
+      return {
+        backgroundImage: 'url("' + safeImg + '")',
+        backgroundPosition: (bg.focalX || 50) + '% ' + (bg.focalY || 50) + '%',
+        backgroundSize: 'cover',
+      };
+    }
+    if (bg.type === 'color') {
+      return { background: bg.color || '#0f172a' };
+    }
+    return { background: bg.gradient || 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)' };
+  }
+
+  function getScrimStyle(bg) {
+    if (!bg || !bg.scrimOpacity || bg.scrimDirection === 'none') return null;
+    var op = Math.min(0.85, Math.max(0, Number(bg.scrimOpacity) || 0));
+    if (bg.scrimDirection === 'left') {
+      return { background: 'linear-gradient(90deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)' };
+    }
+    if (bg.scrimDirection === 'bottom') {
+      return { background: 'linear-gradient(0deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)' };
+    }
+    return { background: 'rgba(15, 23, 42, ' + op + ')' };
+  }
+
+  function renderPreviewLayer(layer, keyPrefix) {
+    if (!layer || !layer.visible) return null;
+    var style = layer.style || {};
+    var fontSize = style.fontSize || 16;
+
+    var outerStyle = {
+      left: (layer.x !== undefined ? layer.x : 10) + '%',
+      top: (layer.y !== undefined ? layer.y : 20) + '%',
+      width: (layer.width !== undefined ? layer.width : 40) + '%',
+      zIndex: layer.zIndex || 2,
+      color: style.color || '#ffffff',
+      fontSize: fontSize + 'px',
+      fontWeight: style.fontWeight || 500,
+      lineHeight: style.lineHeight || 1.25,
+      textAlign: style.textAlign || 'left',
+      opacity: style.opacity !== undefined ? style.opacity : 1,
+      backgroundColor:
+        style.backgroundColor && style.backgroundColor !== 'transparent'
+          ? style.backgroundColor
+          : 'transparent',
+      borderRadius: (style.borderRadius || 0) + 'px',
+      padding: (style.paddingY || 0) + 'px ' + (style.paddingX || 0) + 'px',
+    };
+
+    var inner = null;
+    if (layer.type === 'button') {
+      var safeHref = sanitizeSafeUrl(layer.subValue || '#', false) || '#';
+      inner = el(
+        'a',
+        {
+          href: safeHref,
+          onClick: function (e) { e.preventDefault(); },
+          style: { color: 'inherit', textDecoration: 'none', display: 'block', textAlign: 'center' },
+        },
+        layer.content || 'Button'
+      );
+    } else if (layer.type === 'image') {
+      var safeSrc = sanitizeSafeUrl(layer.subValue || '', true);
+      inner = safeSrc
+        ? el('img', {
+            src: safeSrc,
+            alt: layer.content || 'Slide image',
+            style: {
+              width: '100%',
+              height: (layer.height || 140) + 'px',
+              objectFit: 'cover',
+              display: 'block',
+              borderRadius: (style.borderRadius || 4) + 'px',
+            },
+          })
+        : el('div', { style: { padding: '12px', border: '1px dashed rgba(255,255,255,0.45)', fontSize: '12px' } }, layer.content || 'Image');
+    } else if (layer.type === 'counter') {
+      inner = el(
+        Fragment,
+        null,
+        el('div', { style: { fontSize: Math.round(fontSize * 1.5) + 'px', fontWeight: 800, lineHeight: 1.1 } }, String(layer.numericValue || 0) + (layer.subValue || '')),
+        el('div', { style: { fontSize: '12px', opacity: 0.85 } }, layer.content || '')
+      );
+    } else if (layer.type === 'progress') {
+      var pct = Math.min(100, Math.max(0, Number(layer.numericValue) || 70));
+      inner = el(
+        Fragment,
+        null,
+        el(
+          'div',
+          { style: { display: 'flex', justifyContent: 'space-between', fontSize: '12px', marginBottom: '4px' } },
+          el('span', null, layer.content || 'Progress'),
+          el('span', null, pct + '%')
+        ),
+        el(
+          'div',
+          { style: { height: '8px', borderRadius: '999px', background: 'rgba(255,255,255,0.25)', overflow: 'hidden' } },
+          el('div', { style: { width: pct + '%', height: '100%', background: '#3b82f6' } })
+        )
+      );
+    } else if (layer.type === 'shape') {
+      outerStyle.minHeight = (layer.height || 72) + 'px';
+      inner = null;
+    } else if (layer.type === 'video') {
+      outerStyle.minHeight = (layer.height || 140) + 'px';
+      outerStyle.display = 'flex';
+      outerStyle.alignItems = 'center';
+      outerStyle.justifyContent = 'center';
+      outerStyle.backgroundColor = 'rgba(15, 23, 42, 0.72)';
+      inner = '▶ ' + (layer.content || 'Video');
+    } else {
+      inner = layer.content || '';
+    }
+
+    return el(
+      'div',
+      {
+        key: keyPrefix + '-' + (layer.id || Math.random()),
+        className: 'ps-gutenberg-layer',
+        style: outerStyle,
+      },
+      inner
+    );
+  }
+
+  function renderInserterExampleCard() {
+    return el(
+      'div',
+      { className: 'prosliders-block-editor-wrap' },
+      el(
+        'div',
+        {
+          className: 'ps-gutenberg-stage',
+          style: {
+            height: '240px',
+            background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 58%, #2563eb 100%)',
+          },
+        },
+        el(
+          'div',
+          {
+            className: 'ps-gutenberg-static-overlay',
+          },
+          el(
+            'div',
+            {
+              className: 'ps-gutenberg-layer',
+              style: { left: '6%', top: '10%', fontSize: '11px', fontWeight: 700, letterSpacing: '0.08em', color: '#c7d2fe' },
+            },
+            'STATIC OVERLAY · PROSLIDERS'
+          )
+        ),
+        el(
+          'div',
+          {
+            className: 'ps-gutenberg-layer',
+            style: { left: '6%', top: '30%', width: '78%', fontSize: '26px', fontWeight: 800, color: '#ffffff' },
+          },
+          'Responsive Live Slider Block'
+        ),
+        el(
+          'div',
+          {
+            className: 'ps-gutenberg-layer',
+            style: { left: '6%', top: '54%', width: '72%', fontSize: '13px', color: 'rgba(255,255,255,0.85)' },
+          },
+          'Interactive multi-layer slides, Static Overlay, and per-block responsive heights.'
+        ),
+        el(
+          'div',
+          {
+            className: 'ps-gutenberg-layer',
+            style: {
+              left: '6%',
+              top: '74%',
+              backgroundColor: '#2563eb',
+              color: '#ffffff',
+              fontSize: '12px',
+              fontWeight: 600,
+              padding: '7px 14px',
+              borderRadius: '6px',
+            },
+          },
+          'Explore Slider'
+        ),
+        el(
+          'div',
+          { className: 'ps-gutenberg-dots', 'aria-hidden': 'true' },
+          el('span', { className: 'ps-gutenberg-dot is-active' }),
+          el('span', { className: 'ps-gutenberg-dot' }),
+          el('span', { className: 'ps-gutenberg-dot' })
+        )
+      )
+    );
+  }
+
+  registerBlockType('prosliders/slider', {
+    title: '${pluginName}',
+    description: 'Embed a responsive ProSliders slider with live interactive preview, Static Overlay, and per-block height controls.',
+    icon: 'slides',
+    category: 'media',
+    supports: {
+      align: ['wide', 'full'],
+      html: false,
+    },
+    attributes: {
+      id: { type: 'string', default: '' },
+      alias: { type: 'string', default: '' },
+      desktopHeight: { type: 'number', default: 0 },
+      tabletHeight: { type: 'number', default: 0 },
+      mobileHeight: { type: 'number', default: 0 },
+      contentWidthMode: { type: 'string', default: '' },
+      contentMaxWidth: { type: 'number', default: 0 },
+      isPreviewExample: { type: 'boolean', default: false },
+    },
+    example: {
+      viewportWidth: 720,
+      attributes: {
+        isPreviewExample: true,
+      },
+    },
+    edit: function (props) {
+      var attrs = props.attributes;
+      var setAttributes = props.setAttributes;
+      var blockProps = useBlockProps({ className: 'prosliders-block-editor-wrap' });
+
+      if (attrs.isPreviewExample) {
+        return renderInserterExampleCard();
+      }
+
+      var slidersState = useState([]);
+      var sliders = slidersState[0];
+      var setSliders = slidersState[1];
+
+      var loadingState = useState(true);
+      var loading = loadingState[0];
+      var setLoading = loadingState[1];
+
+      var errorState = useState('');
+      var loadError = errorState[0];
+      var setLoadError = errorState[1];
+
+      var slideIdxState = useState(0);
+      var slideIdx = slideIdxState[0];
+      var setSlideIdx = slideIdxState[1];
+
+      var fetchSliders = useCallback(function () {
+        setLoading(true);
+        setLoadError('');
+        wp.apiFetch({ path: '/prosliders/v1/sliders' })
+          .then(function (data) {
+            setSliders(Array.isArray(data) ? data : []);
+            setLoading(false);
+          })
+          .catch(function () {
+            setLoadError('Unable to load sliders from WordPress.');
+            setLoading(false);
+          });
+      }, []);
+
+      useEffect(function () {
+        fetchSliders();
+      }, [fetchSliders]);
+
+      var selectedTarget = attrs.alias || attrs.id || '';
+      var selectedSlider = null;
+      for (var i = 0; i < sliders.length; i++) {
+        if (sliders[i].slug === selectedTarget || sliders[i].id === selectedTarget) {
+          selectedSlider = sliders[i];
+          break;
+        }
+      }
+
+      var slides = selectedSlider && Array.isArray(selectedSlider.slides) ? selectedSlider.slides : [];
+      var safeSlideIdx = slides.length ? ((slideIdx % slides.length) + slides.length) % slides.length : 0;
+      var activeSlide = slides[safeSlideIdx] || null;
+
+      var options = [{ label: 'Select a slider...', value: '' }].concat(
+        sliders.map(function (s) {
+          var count = Array.isArray(s.slides) ? s.slides.length : 0;
+          return { label: s.name + ' (' + count + ' slide' + (count === 1 ? '' : 's') + ')', value: s.slug };
+        })
+      );
+
+      var handleSelectSlider = function (val) {
+        setAttributes({ alias: val, id: '' });
+        setSlideIdx(0);
+      };
+
+      var hasOverlay = Boolean(
+        selectedSlider &&
+          selectedSlider.staticOverlay &&
+          selectedSlider.staticOverlay.enabled &&
+          Array.isArray(selectedSlider.staticOverlay.layers) &&
+          selectedSlider.staticOverlay.layers.length > 0
+      );
+
+      var editUrl = buildEditUrl(selectedSlider);
+      var stageHeight =
+        attrs.desktopHeight && attrs.desktopHeight >= 200
+          ? attrs.desktopHeight
+          : (selectedSlider && selectedSlider.height) || 460;
+
+      var sliderLayout = (selectedSlider && selectedSlider.layout) || {};
+      var isFullWidth = attrs.align === 'full' || sliderLayout.mode === 'fullwidth';
+      var effectiveWidthMode = attrs.contentWidthMode || sliderLayout.contentWidthMode || 'theme';
+      var effectiveMaxPx =
+        attrs.contentMaxWidth > 0
+          ? clampContentMaxWidth(attrs.contentMaxWidth)
+          : clampContentMaxWidth(sliderLayout.contentMaxWidth || 1200) || 1200;
+      var contentBoxMaxWidth = isFullWidth
+        ? effectiveWidthMode === 'custom'
+          ? effectiveMaxPx + 'px'
+          : 'var(--wp--style--global--wide-size, var(--wp--style--global--content-size, ' + effectiveMaxPx + 'px))'
+        : '100%';
+
+      // Block Toolbar Controls
+      var toolbar = el(
+        BlockControls,
+        null,
+        selectedSlider && slides.length > 1
+          ? el(
+              ToolbarGroup,
+              null,
+              el(ToolbarButton, {
+                icon: 'arrow-left-alt2',
+                label: 'Previous slide',
+                onClick: function () { setSlideIdx((safeSlideIdx - 1 + slides.length) % slides.length); },
+              }),
+              el(ToolbarButton, {
+                icon: 'arrow-right-alt2',
+                label: 'Next slide',
+                onClick: function () { setSlideIdx((safeSlideIdx + 1) % slides.length); },
+              })
+            )
+          : null,
+        el(
+          ToolbarGroup,
+          null,
+          el(ToolbarButton, {
+            icon: 'update',
+            label: 'Refresh sliders',
+            onClick: fetchSliders,
+          }),
+          selectedSlider
+            ? el(ToolbarButton, {
+                icon: 'edit',
+                label: 'Edit Slider in ProSliders',
+                href: editUrl,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+              })
+            : null
+        )
+      );
+
+      // Right Sidebar Inspector Controls
+      var inspector = el(
+        InspectorControls,
+        null,
+        el(
+          PanelBody,
+          { title: 'Slider Selection', initialOpen: true },
+          el(SelectControl, {
+            label: 'Active Slider',
+            value: selectedTarget,
+            options: options,
+            onChange: handleSelectSlider,
+          }),
+          selectedSlider
+            ? el(
+                'p',
+                { className: 'ps-gutenberg-inspector-meta' },
+                (selectedSlider.type ? selectedSlider.type.charAt(0).toUpperCase() + selectedSlider.type.slice(1) : 'Simple') +
+                  ' · ' +
+                  slides.length +
+                  ' slide' +
+                  (slides.length === 1 ? '' : 's') +
+                  (hasOverlay ? ' · Static Overlay' : '')
+              )
+            : null,
+          el(
+            'div',
+            { className: 'ps-gutenberg-inspector-actions' },
+            selectedSlider
+              ? el(
+                  Button,
+                  {
+                    variant: 'primary',
+                    href: editUrl,
+                    target: '_blank',
+                    rel: 'noopener noreferrer',
+                  },
+                  'Edit Slider'
+                )
+              : null,
+            el(
+              Button,
+              {
+                variant: 'secondary',
+                onClick: fetchSliders,
+              },
+              'Refresh'
+            )
+          )
+        ),
+        el(
+          PanelBody,
+          { title: 'Layout & Content Width', initialOpen: false },
+          el(SelectControl, {
+            label: 'Inner Content Width',
+            help: 'When aligned Full Width, backgrounds stretch edge-to-edge while slide layers and Static Overlay stay boxed.',
+            value: attrs.contentWidthMode || '',
+            options: [
+              { label: 'Inherit Slider Setting', value: '' },
+              { label: 'Match Theme Width', value: 'theme' },
+              { label: 'Custom Max Width (px)', value: 'custom' },
+            ],
+            onChange: function (val) { setAttributes({ contentWidthMode: val }); },
+          }),
+          el(TextControl, {
+            label: 'Content Max Width (px)',
+            type: 'number',
+            help: 'Applies when Custom Max Width is selected or as theme fallback (640-1920px).',
+            value: attrs.contentMaxWidth > 0 ? String(attrs.contentMaxWidth) : '',
+            onChange: function (val) {
+              setAttributes({ contentMaxWidth: val === '' ? 0 : clampContentMaxWidth(val) });
+            },
+          }),
+          attrs.contentWidthMode || attrs.contentMaxWidth > 0
+            ? el(
+                Button,
+                {
+                  variant: 'link',
+                  isDestructive: true,
+                  onClick: function () { setAttributes({ contentWidthMode: '', contentMaxWidth: 0 }); },
+                },
+                'Reset Content Width'
+              )
+            : null
+        ),
+        el(
+          PanelBody,
+          { title: 'Responsive Height Override', initialOpen: false },
+          el(TextControl, {
+            label: 'Desktop Height (px)',
+            type: 'number',
+            help: 'Leave empty to use slider default (' + ((selectedSlider && selectedSlider.height) || 580) + 'px).',
+            value: attrs.desktopHeight > 0 ? String(attrs.desktopHeight) : '',
+            onChange: function (val) { setAttributes({ desktopHeight: val === '' ? 0 : clampHeight(val) }); },
+          }),
+          el(TextControl, {
+            label: 'Tablet Height (px)',
+            type: 'number',
+            help: 'Default: ' + ((selectedSlider && selectedSlider.tabletHeight) || 480) + 'px',
+            value: attrs.tabletHeight > 0 ? String(attrs.tabletHeight) : '',
+            onChange: function (val) { setAttributes({ tabletHeight: val === '' ? 0 : clampHeight(val) }); },
+          }),
+          el(TextControl, {
+            label: 'Mobile Height (px)',
+            type: 'number',
+            help: 'Default: ' + ((selectedSlider && selectedSlider.mobileHeight) || 420) + 'px',
+            value: attrs.mobileHeight > 0 ? String(attrs.mobileHeight) : '',
+            onChange: function (val) { setAttributes({ mobileHeight: val === '' ? 0 : clampHeight(val) }); },
+          }),
+          attrs.desktopHeight > 0 || attrs.tabletHeight > 0 || attrs.mobileHeight > 0
+            ? el(
+                Button,
+                {
+                  variant: 'link',
+                  isDestructive: true,
+                  onClick: function () { setAttributes({ desktopHeight: 0, tabletHeight: 0, mobileHeight: 0 }); },
+                },
+                'Reset to Slider Defaults'
+              )
+            : null
+        )
+      );
+
+      // Main Canvas Rendering
+      var mainContent;
+      if (loading) {
+        mainContent = el(
+          'div',
+          { className: 'ps-gutenberg-skeleton' },
+          el(Spinner),
+          el('span', null, 'Loading ProSliders preview...')
+        );
+      } else if (loadError) {
+        mainContent = el(
+          Placeholder,
+          { icon: 'slides', label: '${pluginName}', instructions: loadError },
+          el(Button, { variant: 'secondary', onClick: fetchSliders }, 'Retry')
+        );
+      } else if (!selectedSlider || !activeSlide) {
+        mainContent = el(
+          Placeholder,
+          {
+            icon: 'slides',
+            label: '${pluginName}',
+            instructions: 'Choose a slider to render its live interactive preview on this page.',
+          },
+          el(SelectControl, {
+            label: 'Slider',
+            value: selectedTarget,
+            options: options,
+            onChange: handleSelectSlider,
+          }),
+          el(
+            Button,
+            {
+              variant: 'secondary',
+              href: buildEditUrl(null),
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+            'Open ProSliders Builder'
+          )
+        );
+      } else {
+        var scrimStyle = getScrimStyle(activeSlide.background);
+        var slideLayers = Array.isArray(activeSlide.layers)
+          ? activeSlide.layers.map(function (lyr) { return renderPreviewLayer(lyr, 'sl-' + safeSlideIdx); })
+          : [];
+
+        var overlayNode = hasOverlay
+          ? el(
+              'div',
+              {
+                className: 'ps-gutenberg-static-overlay',
+                'aria-label': selectedSlider.staticOverlay.title || 'Static Overlay',
+              },
+              el(
+                'div',
+                {
+                  className: 'ps-gutenberg-content-box',
+                  style: { maxWidth: contentBoxMaxWidth },
+                },
+                selectedSlider.staticOverlay.layers.map(function (ol) { return renderPreviewLayer(ol, 'ov'); })
+              )
+            )
+          : null;
+
+        var arrows =
+          slides.length > 1
+            ? el(
+                Fragment,
+                null,
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'ps-gutenberg-arrow ps-gutenberg-prev',
+                    'aria-label': 'Previous slide',
+                    onClick: function () { setSlideIdx((safeSlideIdx - 1 + slides.length) % slides.length); },
+                  },
+                  '‹'
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'ps-gutenberg-arrow ps-gutenberg-next',
+                    'aria-label': 'Next slide',
+                    onClick: function () { setSlideIdx((safeSlideIdx + 1) % slides.length); },
+                  },
+                  '›'
+                )
+              )
+            : null;
+
+        var dots =
+          slides.length > 1
+            ? el(
+                'div',
+                { className: 'ps-gutenberg-dots', role: 'tablist', 'aria-label': 'Slide navigation' },
+                slides.map(function (s, idx) {
+                  return el('button', {
+                    key: s.id || idx,
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': idx === safeSlideIdx ? 'true' : 'false',
+                    'aria-label': 'Go to slide ' + (idx + 1),
+                    className: 'ps-gutenberg-dot' + (idx === safeSlideIdx ? ' is-active' : ''),
+                    onClick: function () { setSlideIdx(idx); },
+                  });
+                })
+              )
+            : null;
+
+        mainContent = el(
+          Fragment,
+          null,
+          el(
+            'div',
+            {
+              className: 'ps-gutenberg-stage has-footer',
+              style: { height: stageHeight + 'px' },
+            },
+            el(
+              'div',
+              {
+                className: 'ps-gutenberg-slide',
+                style: getSlideBgStyle(activeSlide.background),
+              },
+              scrimStyle ? el('div', { className: 'ps-gutenberg-scrim', style: scrimStyle }) : null,
+              el(
+                'div',
+                {
+                  className: 'ps-gutenberg-content-box',
+                  style: { maxWidth: contentBoxMaxWidth },
+                },
+                slideLayers
+              )
+            ),
+            overlayNode,
+            arrows,
+            dots
+          ),
+          el(
+            'div',
+            { className: 'ps-gutenberg-footer-bar' },
+            el(
+              'span',
+              null,
+              el('span', { className: 'ps-gutenberg-footer-title' }, selectedSlider.name),
+              ' · Slide ' +
+                (safeSlideIdx + 1) +
+                ' of ' +
+                slides.length +
+                ' · ' +
+                stageHeight +
+                'px' +
+                (isFullWidth
+                  ? ' · Full-Width (' +
+                    (effectiveWidthMode === 'custom' ? effectiveMaxPx + 'px box' : 'Theme width') +
+                    ')'
+                  : '')
+            ),
+            hasOverlay ? el('span', { className: 'ps-gutenberg-overlay-note' }, 'Static Overlay Active') : null
+          )
+        );
+      }
+
+      return el('div', blockProps, toolbar, inspector, mainContent);
+    },
+    save: function () {
+      return null; // Dynamic PHP render callback
+    },
+  });
+})(window.wp);
+`;
+}

@@ -18,11 +18,17 @@ import type {
   Slide,
   SlideLayer,
   SlideTransitionType,
+  SliderLayoutConfig,
   SliderProject,
   SliderType,
   StaticOverlayConfig,
 } from '../types/slider';
-import { resolveLayerForDevice, slugify } from '../utils/sliderReducer';
+import {
+  clampContentMaxWidth,
+  resolveLayerForDevice,
+  resolveSliderLayout,
+  slugify,
+} from '../utils/sliderReducer';
 import {
   IMG_ALPINE_EXPEDITION,
   IMG_ARCH_PAVILION,
@@ -1030,6 +1036,149 @@ export function InspectorPanel({
                 </select>
               </div>
             </div>
+
+            {/* Full-Width & Boxed Website Content Width */}
+            {(() => {
+              const layout = resolveSliderLayout(project);
+              const rawMaxWidth = project.layout?.contentMaxWidth ?? layout.contentMaxWidth;
+              const updateLayout = (patch: Partial<SliderLayoutConfig>) => {
+                onUpdateProject({
+                  ...project,
+                  layout: {
+                    ...layout,
+                    ...patch,
+                  },
+                });
+              };
+
+              return (
+                <div className="space-y-3 border-t border-slate-100 pt-3">
+                  <h4 className="text-xs font-semibold text-slate-800">Layout & Content Width</h4>
+
+                  <div>
+                    <span className="mb-1 block text-[11px] text-slate-500">Slider Width</span>
+                    <div
+                      role="group"
+                      aria-label="Slider width mode"
+                      className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={layout.mode === 'boxed'}
+                        onClick={() => updateLayout({ mode: 'boxed' })}
+                        className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                          layout.mode === 'boxed'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Boxed
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={layout.mode === 'fullwidth'}
+                        onClick={() => updateLayout({ mode: 'fullwidth' })}
+                        className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                          layout.mode === 'fullwidth'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Full Width
+                      </button>
+                    </div>
+                  </div>
+
+                  {layout.mode === 'fullwidth' && (
+                    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+                      <div>
+                        <span className="mb-1 block text-[11px] font-medium text-slate-600">
+                          Inner Content Container
+                        </span>
+                        <div
+                          role="group"
+                          aria-label="Inner content width source"
+                          className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-1"
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={layout.contentWidthMode === 'theme'}
+                            onClick={() => updateLayout({ contentWidthMode: 'theme' })}
+                            className={`rounded-md py-1.5 text-[11px] font-medium transition-colors ${
+                              layout.contentWidthMode === 'theme'
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Theme Width
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={layout.contentWidthMode === 'custom'}
+                            onClick={() => updateLayout({ contentWidthMode: 'custom' })}
+                            className={`rounded-md py-1.5 text-[11px] font-medium transition-colors ${
+                              layout.contentWidthMode === 'custom'
+                                ? 'bg-white text-slate-900 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            Custom Max
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="layout-content-max-width"
+                          className="mb-1 block text-[11px] font-medium text-slate-600"
+                        >
+                          {layout.contentWidthMode === 'theme'
+                            ? 'Preview / Fallback Width (px)'
+                            : 'Custom Content Max Width (px)'}
+                        </label>
+                        <input
+                          id="layout-content-max-width"
+                          type="number"
+                          min={640}
+                          max={1920}
+                          step={20}
+                          value={rawMaxWidth}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            if (Number.isFinite(val)) {
+                              updateLayout({ contentMaxWidth: val });
+                            }
+                          }}
+                          onBlur={() =>
+                            updateLayout({
+                              contentMaxWidth: clampContentMaxWidth(rawMaxWidth),
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs tabular-nums"
+                        />
+                        <p className="mt-1 text-[11px] leading-snug text-slate-500">
+                          {layout.contentWidthMode === 'theme'
+                            ? 'Matches your WordPress theme content width automatically. Backgrounds span full width while slide layers and Static Overlay stay boxed.'
+                            : `Keeps slide layers and Static Overlay centered inside ${layout.contentMaxWidth}px while backgrounds bleed edge-to-edge.`}
+                        </p>
+                      </div>
+
+                      <label className="flex items-center justify-between gap-2 text-xs text-slate-700 cursor-pointer">
+                        <span>Show Safe-Area Guides on Canvas</span>
+                        <input
+                          type="checkbox"
+                          checked={layout.showSafeAreaGuides}
+                          onChange={(e) =>
+                            updateLayout({ showSafeAreaGuides: e.target.checked })
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                        />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="space-y-2 border-t border-slate-100 pt-3">
               <h4 className="text-xs font-semibold text-slate-800">Responsive Heights (px)</h4>

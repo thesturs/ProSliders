@@ -9,6 +9,7 @@ import type {
 } from '../types/slider';
 import {
   resolveLayerForDevice,
+  resolveSliderLayout,
   updateLayerPositionForDevice,
   updateLayerWidthForDevice,
 } from '../utils/sliderReducer';
@@ -50,9 +51,18 @@ export function EditorCanvas({
   onDeleteLayer,
 }: EditorCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const contentBoxRef = useRef<HTMLDivElement | null>(null);
   const [stageWidthPx, setStageWidthPx] = useState<number>(project.width);
   const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [bgImgError, setBgImgError] = useState(false);
+
+  const layout = resolveSliderLayout(project);
+  const isFullWidthDesktop = layout.mode === 'fullwidth' && device === 'desktop';
+  const fullViewportRef = Math.max(1600, layout.contentMaxWidth + 240);
+  const contentBoxPct = Math.min(
+    88,
+    Math.max(50, Math.round((layout.contentMaxWidth / fullViewportRef) * 1000) / 10)
+  );
 
   const editableLayers = isEditingStaticOverlay
     ? staticOverlay?.layers || []
@@ -63,7 +73,7 @@ export function EditorCanvas({
   }, [slide.background.imageUrl]);
 
   useEffect(() => {
-    const el = stageRef.current;
+    const el = contentBoxRef.current || stageRef.current;
     if (!el) return;
     const measure = () => {
       const w = el.getBoundingClientRect().width;
@@ -76,7 +86,7 @@ export function EditorCanvas({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [device]);
+  }, [device, isFullWidthDesktop, contentBoxPct]);
 
   // Keyboard nudge & delete for selected layer
   useEffect(() => {
@@ -123,9 +133,10 @@ export function EditorCanvas({
   const startDrag = (e: React.PointerEvent, layer: SlideLayer) => {
     e.stopPropagation();
     onSelectLayer(layer.id);
-    if (layer.locked || !stageRef.current) return;
+    const measureEl = contentBoxRef.current || stageRef.current;
+    if (layer.locked || !measureEl) return;
 
-    const rect = stageRef.current.getBoundingClientRect();
+    const rect = measureEl.getBoundingClientRect();
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
     const startClientY = e.clientY;
@@ -160,9 +171,10 @@ export function EditorCanvas({
 
   const startResize = (e: React.PointerEvent, layer: SlideLayer) => {
     e.stopPropagation();
-    if (layer.locked || !stageRef.current) return;
+    const measureEl = contentBoxRef.current || stageRef.current;
+    if (layer.locked || !measureEl) return;
 
-    const rect = stageRef.current.getBoundingClientRect();
+    const rect = measureEl.getBoundingClientRect();
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
 
@@ -182,8 +194,15 @@ export function EditorCanvas({
 
   const stageWidthStyle =
     device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
-  const baselineWidth = device === 'mobile' ? 390 : device === 'tablet' ? 768 : project.width;
-  const fontScaleRatio = Math.min(1, Math.max(0.68, stageWidthPx / baselineWidth));
+  const baselineWidth =
+    device === 'mobile'
+      ? 390
+      : device === 'tablet'
+      ? 768
+      : isFullWidthDesktop
+      ? layout.contentMaxWidth
+      : project.width;
+  const fontScaleRatio = Math.min(1, Math.max(0.62, stageWidthPx / baselineWidth));
   const stageHeightPx =
     device === 'mobile'
       ? Math.min(project.mobileHeight, 440)
@@ -323,7 +342,11 @@ export function EditorCanvas({
       className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-slate-200/70 p-4 sm:p-6"
       onClick={() => onSelectLayer(null)}
     >
-      <div className="mb-2.5 flex w-full max-w-[1160px] items-center justify-between gap-4 text-xs text-slate-500">
+      <div
+        className={`mb-2.5 flex w-full items-center justify-between gap-4 text-xs text-slate-500 ${
+          isFullWidthDesktop ? 'max-w-full' : 'max-w-[1160px]'
+        }`}
+      >
         <span className="truncate font-medium text-slate-700">
           {isEditingStaticOverlay ? (
             <>
@@ -336,7 +359,13 @@ export function EditorCanvas({
           <span className="mx-2 text-slate-300">/</span>
           <span className="tabular-nums text-slate-500">
             {device === 'desktop'
-              ? `${project.width} × ${project.height}px`
+              ? isFullWidthDesktop
+                ? `Full-Width · ${
+                    layout.contentWidthMode === 'theme'
+                      ? `Theme Width (${layout.contentMaxWidth}px)`
+                      : `${layout.contentMaxWidth}px Box`
+                  } × ${project.height}px`
+                : `${project.width} × ${project.height}px`
               : device === 'tablet'
               ? `768 × ${project.tabletHeight}px`
               : `390 × ${project.mobileHeight}px`}
@@ -355,6 +384,7 @@ export function EditorCanvas({
       <div
         ref={stageRef}
         data-testid="slider-editor-canvas"
+        data-layout-mode={layout.mode}
         className={`relative overflow-hidden rounded-lg border bg-slate-950 shadow-lg transition-all duration-200 ${
           isEditingStaticOverlay
             ? 'border-indigo-400 ring-2 ring-indigo-500/20'
@@ -362,7 +392,12 @@ export function EditorCanvas({
         }`}
         style={{
           width: stageWidthStyle,
-          maxWidth: device === 'desktop' ? '1160px' : stageWidthStyle,
+          maxWidth:
+            device === 'desktop'
+              ? isFullWidthDesktop
+                ? '100%'
+                : '1160px'
+              : stageWidthStyle,
           height: `${stageHeightPx}px`,
         }}
         onClick={(e) => {
@@ -406,62 +441,87 @@ export function EditorCanvas({
         {/* Particles */}
         <ParticleOverlay preset={slide.particles} />
 
-        {/* Alignment Grid Overlay */}
-        {showGrid && (
-          <div
-            className="pointer-events-none absolute inset-0 z-[6]"
-            style={{
-              backgroundImage:
-                'linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.09) 1px, transparent 1px)',
-              backgroundSize: '8.333% 10%',
-            }}
-          />
-        )}
-
-        {/* Snap Alignment Guides */}
-        {snapGuides.x && (
-          <div className="pointer-events-none absolute inset-y-0 left-1/2 z-40 w-px bg-blue-400" />
-        )}
-        {snapGuides.y && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 z-40 h-px bg-blue-400" />
-        )}
-
-        {/* Shape Dividers */}
+        {/* Shape Dividers (Always full-bleed across the slider) */}
         <ShapeDividerSvg config={slide.topDivider} position="top" />
         <ShapeDividerSvg config={slide.bottomDivider} position="bottom" />
 
-        {/* Regular Slide Layers (Interactive in Slide Mode, Dimmed Reference in Static Overlay Mode) */}
-        {isEditingStaticOverlay
-          ? slide.layers
-              .slice()
-              .sort((a, b) => a.zIndex - b.zIndex)
-              .map((layer) => renderNonInteractiveReferenceLayer(layer, 10, 'opacity-40'))
-          : slide.layers
-              .slice()
-              .sort((a, b) => a.zIndex - b.zIndex)
-              .map((layer) => renderInteractiveLayer(layer, 15, 'blue'))}
+        {/* Centered Inner Content Box (keeps slide layers & Static Overlay inside website width) */}
+        <div
+          ref={contentBoxRef}
+          data-testid="canvas-content-box"
+          className="relative z-[10] mx-auto h-full w-full"
+          style={{
+            maxWidth: isFullWidthDesktop ? `${contentBoxPct}%` : '100%',
+          }}
+        >
+          {/* Full-Width Safe-Area Guide Rails */}
+          {isFullWidthDesktop && layout.showSafeAreaGuides && (
+            <div
+              data-testid="canvas-safe-area-guides"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[32] border-x border-dashed border-sky-300/80"
+            >
+              <span className="absolute right-2 top-2 rounded bg-slate-950/70 px-1.5 py-0.5 text-[10px] font-medium text-sky-200 tabular-nums backdrop-blur-xs">
+                {layout.contentWidthMode === 'theme'
+                  ? `Theme Safe Area (${layout.contentMaxWidth}px)`
+                  : `Safe Area · ${layout.contentMaxWidth}px`}
+              </span>
+            </div>
+          )}
 
-        {/* Static Overlay Layers (Interactive in Overlay Mode, Ghost Reference in Slide Mode if showInEditor is enabled) */}
-        {isEditingStaticOverlay && staticOverlay
-          ? staticOverlay.layers
-              .slice()
-              .sort((a, b) => a.zIndex - b.zIndex)
-              .map((layer) => renderInteractiveLayer(layer, 25, 'indigo'))
-          : showLiveOverlayPreviewOnSlide && staticOverlay
-          ? (
-              <div
-                data-testid="canvas-static-overlay-preview"
-                className="pointer-events-none absolute inset-0 z-[25]"
-              >
-                {staticOverlay.layers
-                  .slice()
-                  .sort((a, b) => a.zIndex - b.zIndex)
-                  .map((layer) =>
-                    renderNonInteractiveReferenceLayer(layer, 25, 'opacity-95', true)
-                  )}
-              </div>
-            )
-          : null}
+          {/* Alignment Grid Overlay */}
+          {showGrid && (
+            <div
+              className="pointer-events-none absolute inset-0 z-[6]"
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, rgba(255,255,255,0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.09) 1px, transparent 1px)',
+                backgroundSize: '8.333% 10%',
+              }}
+            />
+          )}
+
+          {/* Snap Alignment Guides */}
+          {snapGuides.x && (
+            <div className="pointer-events-none absolute inset-y-0 left-1/2 z-40 w-px bg-blue-400" />
+          )}
+          {snapGuides.y && (
+            <div className="pointer-events-none absolute inset-x-0 top-1/2 z-40 h-px bg-blue-400" />
+          )}
+
+          {/* Regular Slide Layers (Interactive in Slide Mode, Dimmed Reference in Static Overlay Mode) */}
+          {isEditingStaticOverlay
+            ? slide.layers
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex)
+                .map((layer) => renderNonInteractiveReferenceLayer(layer, 10, 'opacity-40'))
+            : slide.layers
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex)
+                .map((layer) => renderInteractiveLayer(layer, 15, 'blue'))}
+
+          {/* Static Overlay Layers (Interactive in Overlay Mode, Ghost Reference in Slide Mode if showInEditor is enabled) */}
+          {isEditingStaticOverlay && staticOverlay
+            ? staticOverlay.layers
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex)
+                .map((layer) => renderInteractiveLayer(layer, 25, 'indigo'))
+            : showLiveOverlayPreviewOnSlide && staticOverlay
+            ? (
+                <div
+                  data-testid="canvas-static-overlay-preview"
+                  className="pointer-events-none absolute inset-0 z-[25]"
+                >
+                  {staticOverlay.layers
+                    .slice()
+                    .sort((a, b) => a.zIndex - b.zIndex)
+                    .map((layer) =>
+                      renderNonInteractiveReferenceLayer(layer, 25, 'opacity-95', true)
+                    )}
+                </div>
+              )
+            : null}
+        </div>
       </div>
     </div>
   );

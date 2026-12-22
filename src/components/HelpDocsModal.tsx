@@ -102,7 +102,11 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                   </li>
                   <li>
                     Configure Ken Burns motion, Parallax depth, Particles, and Top/Bottom Shape
-                    Dividers under the <strong>Slide</strong> tab in the right Inspector.
+                    Dividers under the <strong>Slide</strong> tab, or switch to{' '}
+                    <strong>Full Width</strong> under the <strong>Slider</strong> tab so backgrounds
+                    stretch edge-to-edge while text, buttons, and Static Overlay stay centered
+                    within your website&apos;s theme width or a custom max width (complete with
+                    canvas safe-area guide lines).
                   </li>
                   <li>
                     Verify playback across breakpoints in <strong>Live Preview</strong>, then export
@@ -169,23 +173,40 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
             {section === 'wordpress' && (
               <>
                 <h3 className="text-base font-bold text-slate-900">
-                  Installing on WordPress {WP_TESTED_UP_TO}+
+                  Installing & Opening the Editor on WordPress {WP_TESTED_UP_TO}+
                 </h3>
-                <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                <ol className="list-decimal space-y-2.5 pl-5 text-xs sm:text-sm text-slate-600">
                   <li>
-                    Open <strong>WP Plugin</strong> and click{' '}
+                    Open <strong>WP Plugin</strong>, verify{' '}
+                    <strong>Built-In WP Admin Visual Editor</strong> is checked, and click{' '}
                     <strong>Download WordPress Plugin (.zip)</strong>.
                   </li>
                   <li>
                     In your WordPress dashboard, go to{' '}
-                    <strong>Plugins → Add New → Upload Plugin</strong>, choose the downloaded{' '}
+                    <strong>Plugins → Add New → Upload Plugin</strong>, upload the downloaded{' '}
                     <code className="font-mono text-xs">.zip</code> file, and click{' '}
                     <strong>Activate</strong>.
                   </li>
                   <li>
-                    Insert any bundled slider using the <strong>ProSliders</strong> Gutenberg
-                    block or paste <code className="font-mono text-xs">[prosliders alias="..."]</code>{' '}
-                    into Elementor, Divi, Bricks, or classic pages.
+                    Click <strong>ProSliders</strong> in the WordPress Admin left sidebar
+                    (available to Administrators) to open the Slider Projects dashboard, then click{' '}
+                    <strong>Open Builder</strong> on any slider—or create a new slider or click{' '}
+                    <strong>Import .ss3</strong> directly inside WordPress.
+                  </li>
+                  <li>
+                    Inside the WordPress Admin builder, use the <strong>Full-Screen</strong> button
+                    for distraction-free editing, click{' '}
+                    <strong>Choose from WordPress Media Library</strong> on slide backgrounds or
+                    image layers, preview across devices, and click <strong>Save Slider</strong>.
+                  </li>
+                  <li>
+                    Insert the <strong>ProSliders</strong> Gutenberg block in any post or page to
+                    see an interactive live preview (complete with slide switching, Static Overlay,
+                    Wide/Full alignment, per-block <strong>Layout &amp; Content Width</strong> and
+                    responsive height overrides in the right Inspector, and an{' '}
+                    <strong>Edit Slider</strong> toolbar shortcut)—or paste{' '}
+                    <code className="font-mono text-xs">[prosliders alias="..."]</code> into
+                    Elementor, Divi, Bricks, or classic pages.
                   </li>
                 </ol>
               </>

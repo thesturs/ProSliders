@@ -1,11 +1,29 @@
-export const APP_VERSION = '1.2.0';
-export const WP_PLUGIN_VERSION = '1.2.0';
+export const APP_VERSION = '1.5.0';
+export const WP_PLUGIN_VERSION = '1.5.0';
 export const WP_TESTED_UP_TO = '6.7';
 export const WP_REQUIRES_PHP = '8.0';
 
 export type DeviceMode = 'desktop' | 'tablet' | 'mobile';
 
 export type SliderType = 'simple' | 'carousel' | 'showcase' | 'block';
+
+export type SliderLayoutMode = 'boxed' | 'fullwidth';
+
+export type ContentWidthMode = 'theme' | 'custom';
+
+export interface SliderLayoutConfig {
+  mode: SliderLayoutMode;
+  contentWidthMode: ContentWidthMode;
+  contentMaxWidth: number;
+  showSafeAreaGuides: boolean;
+}
+
+export const DEFAULT_SLIDER_LAYOUT: SliderLayoutConfig = {
+  mode: 'boxed',
+  contentWidthMode: 'theme',
+  contentMaxWidth: 1200,
+  showSafeAreaGuides: true,
+};
 
 export type SlideTransitionType = 'slide' | 'fade' | 'zoom' | 'parallax-slide';
 
@@ -175,6 +193,7 @@ export interface SliderProject {
   height: number; // baseline desktop px (e.g. 600)
   tabletHeight: number;
   mobileHeight: number;
+  layout?: SliderLayoutConfig;
   carouselSlideWidth?: number; // px for carousel/showcase
   controls: SliderControls;
   dynamicSource: DynamicSourceConfig;

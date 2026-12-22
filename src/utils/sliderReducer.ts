@@ -1,10 +1,12 @@
-import type {
-  DeviceMode,
-  LayerType,
-  Slide,
-  SlideLayer,
-  SliderProject,
-  StaticOverlayConfig,
+import {
+  DEFAULT_SLIDER_LAYOUT,
+  type DeviceMode,
+  type LayerType,
+  type Slide,
+  type SlideLayer,
+  type SliderLayoutConfig,
+  type SliderProject,
+  type StaticOverlayConfig,
 } from '../types/slider';
 
 export function createId(prefix: string): string {
@@ -22,6 +24,25 @@ export function slugify(input: string): string {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+export function clampContentMaxWidth(px: number): number {
+  if (!Number.isFinite(px)) return DEFAULT_SLIDER_LAYOUT.contentMaxWidth;
+  return Math.round(clamp(px, 640, 1920));
+}
+
+export function resolveSliderLayout(
+  project: Pick<SliderProject, 'layout' | 'width'>
+): SliderLayoutConfig {
+  const raw = project.layout;
+  return {
+    mode: raw?.mode === 'fullwidth' ? 'fullwidth' : 'boxed',
+    contentWidthMode: raw?.contentWidthMode === 'custom' ? 'custom' : 'theme',
+    contentMaxWidth: clampContentMaxWidth(
+      raw?.contentMaxWidth ?? project.width ?? DEFAULT_SLIDER_LAYOUT.contentMaxWidth
+    ),
+    showSafeAreaGuides: raw?.showSafeAreaGuides ?? DEFAULT_SLIDER_LAYOUT.showSafeAreaGuides,
+  };
 }
 
 export function createDefaultLayer(type: LayerType, existingCount: number): SlideLayer {
@@ -429,6 +450,7 @@ export function createBlankProject(name = 'Untitled Slider'): SliderProject {
     height: 580,
     tabletHeight: 500,
     mobileHeight: 460,
+    layout: { ...DEFAULT_SLIDER_LAYOUT },
     controls: {
       arrows: true,
       bullets: true,

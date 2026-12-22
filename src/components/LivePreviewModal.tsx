@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { DeviceMode, Slide, SliderProject } from '../types/slider';
-import { resolveLayerForDevice } from '../utils/sliderReducer';
+import { resolveLayerForDevice, resolveSliderLayout } from '../utils/sliderReducer';
 import {
   getInAnimationName,
   getKenBurnsAnimation,
@@ -87,6 +87,9 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const currentSlide = project.slides[activeIndex] || project.slides[0];
   if (!currentSlide) return null;
 
+  const layout = resolveSliderLayout(project);
+  const isFullWidthDesktop = layout.mode === 'fullwidth' && device === 'desktop';
+
   const stageWidthStyle =
     device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
   const stageHeightPx =
@@ -157,52 +160,60 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
         <ShapeDividerSvg config={slide.topDivider} position="top" />
         <ShapeDividerSvg config={slide.bottomDivider} position="bottom" />
 
-        {/* Animated Layers */}
-        {slide.layers
-          .slice()
-          .sort((a, b) => a.zIndex - b.zIndex)
-          .map((layer) => {
-            const geo = resolveLayerForDevice(layer, device);
-            if (geo.hidden) return null;
+        {/* Animated Layers (Boxed inside website content width when full-width) */}
+        <div
+          data-testid="preview-content-box"
+          className="relative z-[10] mx-auto h-full w-full"
+          style={{
+            maxWidth: isFullWidthDesktop ? `${layout.contentMaxWidth}px` : undefined,
+          }}
+        >
+          {slide.layers
+            .slice()
+            .sort((a, b) => a.zIndex - b.zIndex)
+            .map((layer) => {
+              const geo = resolveLayerForDevice(layer, device);
+              if (geo.hidden) return null;
 
-            const inAnim = isFocused ? getInAnimationName(layer.animation.inEffect) : 'none';
-            const loopAnim = isFocused ? getLoopAnimationName(layer.animation.loopEffect) : 'none';
+              const inAnim = isFocused ? getInAnimationName(layer.animation.inEffect) : 'none';
+              const loopAnim = isFocused ? getLoopAnimationName(layer.animation.loopEffect) : 'none';
 
-            const animList: string[] = [];
-            if (inAnim !== 'none') {
-              animList.push(
-                `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+              const animList: string[] = [];
+              if (inAnim !== 'none') {
+                animList.push(
+                  `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+                );
+              }
+              if (loopAnim !== 'none') {
+                animList.push(
+                  `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
+                    layer.animation.delayMs + layer.animation.durationMs
+                  }ms infinite`
+                );
+              }
+
+              return (
+                <div
+                  key={`${layer.id}-${keySuffix}`}
+                  className="absolute"
+                  style={{
+                    left: `${geo.x}%`,
+                    top: `${geo.y}%`,
+                    width: `${geo.width}%`,
+                    zIndex: 15 + layer.zIndex,
+                    animation: animList.length > 0 ? animList.join(', ') : undefined,
+                  }}
+                >
+                  <LayerVisualContent
+                    layer={layer}
+                    resolvedFontSize={geo.fontSize}
+                    playKey={isFocused ? activeIndex + 1 : 0}
+                    isInteractivePreview
+                  />
+                </div>
               );
-            }
-            if (loopAnim !== 'none') {
-              animList.push(
-                `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
-                  layer.animation.delayMs + layer.animation.durationMs
-                }ms infinite`
-              );
-            }
-
-            return (
-              <div
-                key={`${layer.id}-${keySuffix}`}
-                className="absolute"
-                style={{
-                  left: `${geo.x}%`,
-                  top: `${geo.y}%`,
-                  width: `${geo.width}%`,
-                  zIndex: 15 + layer.zIndex,
-                  animation: animList.length > 0 ? animList.join(', ') : undefined,
-                }}
-              >
-                <LayerVisualContent
-                  layer={layer}
-                  resolvedFontSize={geo.fontSize}
-                  playKey={isFocused ? activeIndex + 1 : 0}
-                  isInteractivePreview
-                />
-              </div>
-            );
-          })}
+            })}
+        </div>
       </div>
     );
   };
@@ -221,6 +232,16 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
           <p className="text-xs text-slate-400">
             <span className="capitalize">{project.type} mode</span> · Slide {activeIndex + 1} of{' '}
             {totalSlides} · <span className="capitalize">{project.transition} transition</span>
+            {layout.mode === 'fullwidth' && (
+              <>
+                {' '}
+                · Full-width (
+                {layout.contentWidthMode === 'theme'
+                  ? `Theme width · ${layout.contentMaxWidth}px`
+                  : `${layout.contentMaxWidth}px content`}
+                )
+              </>
+            )}
             {project.staticOverlay?.enabled && project.staticOverlay.layers.length > 0 && (
               <> · Static overlay</>
             )}
@@ -275,12 +296,27 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
       </div>
 
       {/* Interactive Slider Viewport */}
-      <div className="flex flex-1 flex-col items-center justify-center overflow-auto p-4 sm:p-8">
+      <div
+        className={`flex flex-1 flex-col items-center justify-center overflow-auto ${
+          isFullWidthDesktop ? 'px-0 py-6' : 'p-4 sm:p-8'
+        }`}
+      >
         <div
-          className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950 shadow-2xl transition-all duration-200"
+          data-testid="live-preview-stage"
+          data-layout-mode={layout.mode}
+          className={`relative overflow-hidden bg-slate-950 shadow-2xl transition-all duration-200 ${
+            isFullWidthDesktop
+              ? 'border-y border-slate-800 rounded-none'
+              : 'rounded-xl border border-slate-800'
+          }`}
           style={{
             width: stageWidthStyle,
-            maxWidth: device === 'desktop' ? '1200px' : stageWidthStyle,
+            maxWidth:
+              device === 'desktop'
+                ? isFullWidthDesktop
+                  ? '100%'
+                  : '1200px'
+                : stageWidthStyle,
             height: `${stageHeightPx}px`,
           }}
           onMouseEnter={() => setIsHovered(true)}
@@ -344,57 +380,64 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
             renderSlideFrame(currentSlide, true, `single-${activeIndex}`)
           )}
 
-          {/* Persistent Static Overlay (Mounted once; click-through empty space) */}
+          {/* Persistent Static Overlay (Mounted once; boxed inside content width; click-through empty space) */}
           {project.staticOverlay?.enabled && project.staticOverlay.layers.length > 0 && (
             <div
               data-testid="live-preview-static-overlay"
               className="pointer-events-none absolute inset-0 z-[25] overflow-hidden"
             >
-              {project.staticOverlay.layers
-                .slice()
-                .sort((a, b) => a.zIndex - b.zIndex)
-                .map((layer) => {
-                  const geo = resolveLayerForDevice(layer, device);
-                  if (geo.hidden) return null;
+              <div
+                className="pointer-events-none relative mx-auto h-full w-full"
+                style={{
+                  maxWidth: isFullWidthDesktop ? `${layout.contentMaxWidth}px` : undefined,
+                }}
+              >
+                {project.staticOverlay.layers
+                  .slice()
+                  .sort((a, b) => a.zIndex - b.zIndex)
+                  .map((layer) => {
+                    const geo = resolveLayerForDevice(layer, device);
+                    if (geo.hidden) return null;
 
-                  const inAnim = getInAnimationName(layer.animation.inEffect);
-                  const loopAnim = getLoopAnimationName(layer.animation.loopEffect);
+                    const inAnim = getInAnimationName(layer.animation.inEffect);
+                    const loopAnim = getLoopAnimationName(layer.animation.loopEffect);
 
-                  const animList: string[] = [];
-                  if (inAnim !== 'none') {
-                    animList.push(
-                      `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+                    const animList: string[] = [];
+                    if (inAnim !== 'none') {
+                      animList.push(
+                        `${inAnim} ${layer.animation.durationMs}ms ${layer.animation.easing} ${layer.animation.delayMs}ms both`
+                      );
+                    }
+                    if (loopAnim !== 'none') {
+                      animList.push(
+                        `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
+                          layer.animation.delayMs + layer.animation.durationMs
+                        }ms infinite`
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={`static-${layer.id}`}
+                        className="pointer-events-auto absolute"
+                        style={{
+                          left: `${geo.x}%`,
+                          top: `${geo.y}%`,
+                          width: `${geo.width}%`,
+                          zIndex: 1 + layer.zIndex,
+                          animation: animList.length > 0 ? animList.join(', ') : undefined,
+                        }}
+                      >
+                        <LayerVisualContent
+                          layer={layer}
+                          resolvedFontSize={geo.fontSize}
+                          playKey={1}
+                          isInteractivePreview
+                        />
+                      </div>
                     );
-                  }
-                  if (loopAnim !== 'none') {
-                    animList.push(
-                      `${loopAnim} ${layer.animation.loopDurationMs}ms ease-in-out ${
-                        layer.animation.delayMs + layer.animation.durationMs
-                      }ms infinite`
-                    );
-                  }
-
-                  return (
-                    <div
-                      key={`static-${layer.id}`}
-                      className="pointer-events-auto absolute"
-                      style={{
-                        left: `${geo.x}%`,
-                        top: `${geo.y}%`,
-                        width: `${geo.width}%`,
-                        zIndex: 1 + layer.zIndex,
-                        animation: animList.length > 0 ? animList.join(', ') : undefined,
-                      }}
-                    >
-                      <LayerVisualContent
-                        layer={layer}
-                        resolvedFontSize={geo.fontSize}
-                        playKey={1}
-                        isInteractivePreview
-                      />
-                    </div>
-                  );
-                })}
+                  })}
+              </div>
             </div>
           )}
 
