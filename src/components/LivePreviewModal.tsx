@@ -20,9 +20,12 @@ import {
   getKenBurnsAnimation,
   getLoopAnimationName,
   getScrimBackground,
+  getSlideTransitionAnimation,
+  getStaticOverlayBackdropStyle,
   LayerVisualContent,
   ParticleOverlay,
   ShapeDividerSvg,
+  SlideBackdropMedia,
 } from './SlideVisualEffects';
 
 interface LivePreviewModalProps {
@@ -32,6 +35,8 @@ interface LivePreviewModalProps {
 
 export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [prevIndex, setPrevIndex] = useState<number | null>(null);
+  const [transitionDir, setTransitionDir] = useState<'next' | 'prev'>('next');
   const [device, setDevice] = useState<DeviceMode>('desktop');
   const [isPlaying, setIsPlaying] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
@@ -39,11 +44,19 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const [renderedStageWidth, setRenderedStageWidth] = useState<number>(1200);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!project) return;
     setActiveIndex(0);
+    setPrevIndex(null);
+    setTransitionDir('next');
     setIsPlaying(project.controls.autoplay && project.slides.length > 1);
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
   }, [project]);
 
   useEffect(() => {
@@ -64,16 +77,32 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
 
   const totalSlides = project?.slides.length || 0;
 
+  const transitionDurationMs = Math.max(
+    250,
+    Math.min(1500, project?.transitionDurationMs || 600)
+  );
+
   const goTo = useCallback(
-    (nextIndex: number) => {
+    (nextIndex: number, explicitDir?: 'next' | 'prev') => {
       if (!project || totalSlides === 0) return;
-      if (project.controls.loop) {
-        setActiveIndex(((nextIndex % totalSlides) + totalSlides) % totalSlides);
-      } else {
-        setActiveIndex(Math.min(totalSlides - 1, Math.max(0, nextIndex)));
+      const target = project.controls.loop
+        ? ((nextIndex % totalSlides) + totalSlides) % totalSlides
+        : Math.min(totalSlides - 1, Math.max(0, nextIndex));
+      if (target === activeIndex) return;
+
+      const dir = explicitDir ?? (nextIndex >= activeIndex ? 'next' : 'prev');
+      setTransitionDir(dir);
+      setPrevIndex(activeIndex);
+      setActiveIndex(target);
+
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
       }
+      transitionTimerRef.current = window.setTimeout(() => {
+        setPrevIndex(null);
+      }, transitionDurationMs + 60);
     },
-    [project, totalSlides]
+    [project, totalSlides, activeIndex, transitionDurationMs]
   );
 
   // Keyboard navigation
@@ -82,8 +111,8 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (!project.controls.keyboardNavigation) return;
-      if (e.key === 'ArrowRight') goTo(activeIndex + 1);
-      if (e.key === 'ArrowLeft') goTo(activeIndex - 1);
+      if (e.key === 'ArrowRight') goTo(activeIndex + 1, 'next');
+      if (e.key === 'ArrowLeft') goTo(activeIndex - 1, 'prev');
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
@@ -96,13 +125,11 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
 
     const intervalMs = project.controls.autoplayIntervalMs || 5500;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) =>
-        project.controls.loop ? (prev + 1) % totalSlides : Math.min(totalSlides - 1, prev + 1)
-      );
+      goTo(activeIndex + 1, 'next');
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [project, isPlaying, isHovered, totalSlides]);
+  }, [project, isPlaying, isHovered, totalSlides, activeIndex, goTo]);
 
   if (!project) return null;
 
@@ -148,41 +175,27 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
     const kbAnim = isFocused
       ? getKenBurnsAnimation(slide.background.kenBurns, slide.background.kenBurnsDurationSec)
       : undefined;
+    const parallaxTransform =
+      isFocused && slide.parallaxStrength > 0
+        ? `scale(1.06) translate3d(${-parallaxOffset.x}px, ${-parallaxOffset.y}px, 0)`
+        : undefined;
 
     return (
       <div
         key={`${slide.id}-${keySuffix}`}
         className="relative h-full w-full overflow-hidden bg-slate-950"
       >
-        {/* Background */}
-        <div
-          className="absolute inset-0 transition-transform duration-300 ease-out"
-          style={{
-            backgroundColor: slide.background.color,
-            backgroundImage:
-              slide.background.type === 'gradient' ? slide.background.gradient : undefined,
-            animation: kbAnim,
-            transform:
-              isFocused && slide.parallaxStrength > 0
-                ? `scale(1.06) translate3d(${-parallaxOffset.x}px, ${-parallaxOffset.y}px, 0)`
-                : undefined,
-          }}
-        >
-          {slide.background.type === 'image' && slide.background.imageUrl && (
-            <img
-              src={slide.background.imageUrl}
-              alt={slide.background.imageAlt || slide.title}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-              style={{
-                objectPosition: `${slide.background.focalX}% ${slide.background.focalY}%`,
-              }}
-            />
-          )}
-        </div>
+        {/* Separated Background Media Layer */}
+        <SlideBackdropMedia
+          background={slide.background}
+          alt={slide.background.imageAlt || slide.title}
+          kbAnim={kbAnim}
+          parallaxTransform={parallaxTransform}
+        />
 
-        {/* Contrast Scrim */}
+        {/* Contrast Scrim / Vignette / Gradient Overlay */}
         <div
+          data-testid="preview-scrim-overlay"
           className="pointer-events-none absolute inset-0 z-[2]"
           style={{ background: getScrimBackground(slide.background) }}
         />
@@ -425,15 +438,60 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
               })}
             </div>
           ) : (
-            renderSlideFrame(currentSlide, true, `single-${activeIndex}`)
+            <div className="relative h-full w-full overflow-hidden bg-slate-950">
+              {prevIndex !== null && project.slides[prevIndex] && prevIndex !== activeIndex && (
+                <div
+                  key={`out-${project.slides[prevIndex].id}-${prevIndex}-${activeIndex}`}
+                  className="pointer-events-none absolute inset-0 z-[1]"
+                  style={{
+                    animation: getSlideTransitionAnimation(
+                      project.transition,
+                      'outgoing',
+                      transitionDir,
+                      transitionDurationMs
+                    ),
+                  }}
+                >
+                  {renderSlideFrame(project.slides[prevIndex], false, `out-${prevIndex}`)}
+                </div>
+              )}
+              <div
+                key={`in-${currentSlide.id}-${activeIndex}`}
+                className="relative h-full w-full z-[2]"
+                style={{
+                  animation:
+                    prevIndex !== null && prevIndex !== activeIndex
+                      ? getSlideTransitionAnimation(
+                          project.transition,
+                          'incoming',
+                          transitionDir,
+                          transitionDurationMs
+                        )
+                      : undefined,
+                }}
+              >
+                {renderSlideFrame(currentSlide, true, `single-${activeIndex}`)}
+              </div>
+            </div>
           )}
 
           {/* Persistent Static Overlay (Mounted once; boxed inside content width; click-through empty space) */}
-          {project.staticOverlay?.enabled && project.staticOverlay.layers.length > 0 && (
+          {project.staticOverlay?.enabled && (project.staticOverlay.layers.length > 0 || (project.staticOverlay.backdropOpacity ?? 0) > 0 || (project.staticOverlay.backdropBlurPx ?? 0) > 0) && (
             <div
               data-testid="live-preview-static-overlay"
               className="pointer-events-none absolute inset-0 z-[25] overflow-hidden"
             >
+              {(() => {
+                const backdropStyle = getStaticOverlayBackdropStyle(project.staticOverlay);
+                if (!backdropStyle) return null;
+                return (
+                  <div
+                    data-testid="live-preview-static-overlay-backdrop"
+                    className="pointer-events-none absolute inset-0"
+                    style={backdropStyle}
+                  />
+                );
+              })()}
               <div
                 className="pointer-events-none relative mx-auto h-full w-full"
                 style={{

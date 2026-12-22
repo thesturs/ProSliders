@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.7.0';
-export const WP_PLUGIN_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
+export const WP_PLUGIN_VERSION = '1.8.0';
 export const WP_TESTED_UP_TO = '6.7';
 export const WP_REQUIRES_PHP = '8.0';
 
@@ -26,6 +26,32 @@ export const DEFAULT_SLIDER_LAYOUT: SliderLayoutConfig = {
 };
 
 export type SlideTransitionType = 'slide' | 'fade' | 'zoom' | 'parallax-slide';
+
+export type BackgroundBlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'soft-light';
+
+export type ScrimDirection =
+  | 'none'
+  | 'full'
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'radial'
+  | 'gradient';
+
+export type LayerShadowPreset =
+  | 'none'
+  | 'soft'
+  | 'elevated'
+  | 'glow-soft'
+  | 'glow-strong';
 
 export type LayerType =
   | 'heading'
@@ -100,7 +126,9 @@ export interface LayerStyle {
   paddingY: number;
   textAlign: 'left' | 'center' | 'right';
   opacity: number; // 0..1
-  shadow: 'none' | 'soft' | 'elevated';
+  shadow: LayerShadowPreset;
+  shadowColor?: string; // hex color for custom shadow/glow
+  shadowStrength?: number; // 0..100 intensity
 }
 
 export interface SlideLayer {
@@ -131,15 +159,21 @@ export interface SlideLayer {
 }
 
 export interface SlideBackground {
-  type: 'image' | 'gradient' | 'color';
+  type: 'image' | 'video' | 'gradient' | 'color';
   imageUrl?: string;
   imageAlt?: string;
+  videoUrl?: string;
   focalX: number; // 0..100
   focalY: number; // 0..100
   color: string;
   gradient: string;
-  scrimOpacity: number; // 0..0.85 dark overlay for WCAG text legibility
-  scrimDirection: 'left' | 'bottom' | 'full' | 'none';
+  mediaOpacity?: number; // 0..1 image/video opacity over base color
+  blurPx?: number; // 0..24 Gaussian blur on media backdrop
+  blendMode?: BackgroundBlendMode; // CSS mix-blend-mode for media over base color
+  scrimOpacity: number; // 0..0.95 overlay opacity for WCAG legibility & mood
+  scrimDirection: ScrimDirection;
+  scrimColor?: string; // hex color for scrim/vignette (default #0f172a)
+  scrimColorEnd?: string; // optional secondary hex color for dual-tone gradient scrim
   kenBurns: KenBurnsType;
   kenBurnsDurationSec: number;
 }
@@ -169,6 +203,9 @@ export interface StaticOverlayConfig {
   title: string;
   layers: SlideLayer[];
   showInEditor: boolean;
+  backdropColor?: string; // hex tint color behind static overlay layers
+  backdropOpacity?: number; // 0..0.85 tint opacity
+  backdropBlurPx?: number; // 0..16 backdrop blur
 }
 
 export interface SliderControls {
@@ -204,6 +241,7 @@ export interface SliderProject {
   category: string;
   type: SliderType;
   transition: SlideTransitionType;
+  transitionDurationMs?: number; // 250..1500ms default 600
   width: number; // baseline desktop px (e.g. 1200)
   height: number; // baseline desktop px (e.g. 600)
   tabletHeight: number;

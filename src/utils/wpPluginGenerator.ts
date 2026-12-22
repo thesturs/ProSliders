@@ -607,6 +607,14 @@ ${
         return is_string( $clean ) ? $clean : '';
     }
 
+    public static function sanitize_safe_hex( $value, $fallback = '#0f172a' ) {
+        $raw = is_string( $value ) ? trim( $value ) : '';
+        if ( preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $raw ) ) {
+            return strtolower( $raw );
+        }
+        return $fallback;
+    }
+
     public static function sanitize_layer( $layer ) {
         if ( ! is_array( $layer ) ) {
             return null;
@@ -715,7 +723,9 @@ ${
                 'paddingY'        => isset( $style['paddingY'] ) ? max( 0, min( 120, intval( $style['paddingY'] ) ) ) : 0,
                 'textAlign'       => isset( $style['textAlign'] ) && in_array( $style['textAlign'], array( 'left', 'center', 'right' ), true ) ? $style['textAlign'] : 'left',
                 'opacity'         => isset( $style['opacity'] ) ? max( 0, min( 1, floatval( $style['opacity'] ) ) ) : 1,
-                'shadow'          => isset( $style['shadow'] ) ? sanitize_key( $style['shadow'] ) : 'none',
+                'shadow'          => isset( $style['shadow'] ) && in_array( $style['shadow'], array( 'none', 'soft', 'elevated', 'glow-soft', 'glow-strong' ), true ) ? $style['shadow'] : 'none',
+                'shadowColor'     => self::sanitize_safe_hex( isset( $style['shadowColor'] ) ? $style['shadowColor'] : '', ( isset( $style['shadow'] ) && in_array( $style['shadow'], array( 'glow-soft', 'glow-strong' ), true ) ? '#3b82f6' : '#000000' ) ),
+                'shadowStrength'  => isset( $style['shadowStrength'] ) ? max( 0, min( 100, intval( $style['shadowStrength'] ) ) ) : 60,
             ),
             'animation'    => array(
                 'inEffect'       => isset( $anim['inEffect'] ) ? sanitize_text_field( $anim['inEffect'] ) : 'fade',
@@ -779,20 +789,28 @@ ${
                     }
                 }
             }
+            $allowed_blend_modes = array( 'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'soft-light' );
+            $allowed_scrim_dirs  = array( 'none', 'full', 'left', 'right', 'top', 'bottom', 'radial', 'gradient' );
             $slides_out[] = array(
                 'id'               => isset( $slide['id'] ) ? sanitize_key( $slide['id'] ) : 'slide_' . wp_generate_password( 6, false ),
                 'title'            => isset( $slide['title'] ) ? sanitize_text_field( $slide['title'] ) : 'Slide',
                 'background'       => array(
-                    'type'                => isset( $bg['type'] ) && in_array( $bg['type'], array( 'image', 'gradient', 'color' ), true ) ? $bg['type'] : 'gradient',
+                    'type'                => isset( $bg['type'] ) && in_array( $bg['type'], array( 'image', 'video', 'gradient', 'color' ), true ) ? $bg['type'] : 'gradient',
                     'imageUrl'            => isset( $bg['imageUrl'] ) ? self::sanitize_safe_url( $bg['imageUrl'], true ) : '',
                     'imageAlt'            => isset( $bg['imageAlt'] ) ? sanitize_text_field( $bg['imageAlt'] ) : '',
+                    'videoUrl'            => isset( $bg['videoUrl'] ) ? self::sanitize_safe_url( $bg['videoUrl'], false ) : '',
                     'focalX'              => isset( $bg['focalX'] ) ? max( 0, min( 100, intval( $bg['focalX'] ) ) ) : 50,
                     'focalY'              => isset( $bg['focalY'] ) ? max( 0, min( 100, intval( $bg['focalY'] ) ) ) : 50,
-                    'color'               => isset( $bg['color'] ) ? sanitize_text_field( $bg['color'] ) : '#0f172a',
+                    'color'               => self::sanitize_safe_hex( isset( $bg['color'] ) ? $bg['color'] : '', '#0f172a' ),
                     'gradient'            => isset( $bg['gradient'] ) ? sanitize_text_field( $bg['gradient'] ) : 'linear-gradient(135deg,#0f172a,#1e3a8a)',
-                    'scrimOpacity'        => isset( $bg['scrimOpacity'] ) ? max( 0, min( 0.85, floatval( $bg['scrimOpacity'] ) ) ) : 0.25,
-                    'scrimDirection'      => isset( $bg['scrimDirection'] ) ? sanitize_key( $bg['scrimDirection'] ) : 'full',
-                    'kenBurns'            => isset( $bg['kenBurns'] ) ? sanitize_text_field( $bg['kenBurns'] ) : 'none',
+                    'mediaOpacity'        => isset( $bg['mediaOpacity'] ) ? max( 0, min( 1, floatval( $bg['mediaOpacity'] ) ) ) : 1,
+                    'blurPx'              => isset( $bg['blurPx'] ) ? max( 0, min( 24, intval( $bg['blurPx'] ) ) ) : 0,
+                    'blendMode'           => isset( $bg['blendMode'] ) && in_array( $bg['blendMode'], $allowed_blend_modes, true ) ? $bg['blendMode'] : 'normal',
+                    'scrimOpacity'        => isset( $bg['scrimOpacity'] ) ? max( 0, min( 0.95, floatval( $bg['scrimOpacity'] ) ) ) : 0.25,
+                    'scrimDirection'      => isset( $bg['scrimDirection'] ) && in_array( $bg['scrimDirection'], $allowed_scrim_dirs, true ) ? $bg['scrimDirection'] : 'full',
+                    'scrimColor'          => self::sanitize_safe_hex( isset( $bg['scrimColor'] ) ? $bg['scrimColor'] : '', '#0f172a' ),
+                    'scrimColorEnd'       => self::sanitize_safe_hex( isset( $bg['scrimColorEnd'] ) ? $bg['scrimColorEnd'] : '', '#1e3a8a' ),
+                    'kenBurns'            => isset( $bg['kenBurns'] ) && in_array( $bg['kenBurns'], array( 'none', 'zoomIn', 'zoomOut', 'panLeft', 'panRight' ), true ) ? $bg['kenBurns'] : 'none',
                     'kenBurnsDurationSec' => isset( $bg['kenBurnsDurationSec'] ) ? max( 4, min( 30, intval( $bg['kenBurnsDurationSec'] ) ) ) : 12,
                 ),
                 'layers'           => $layers_out,
@@ -803,29 +821,31 @@ ${
             );
         }
 
+        $allowed_transitions = array( 'slide', 'fade', 'zoom', 'parallax-slide' );
         $layout_in = isset( $raw['layout'] ) && is_array( $raw['layout'] ) ? $raw['layout'] : array();
         $sanitized = array(
-            'id'            => $id,
-            'slug'          => sanitize_title( $slug_raw ),
-            'name'          => $name,
-            'description'   => isset( $raw['description'] ) ? sanitize_textarea_field( $raw['description'] ) : '',
-            'category'      => isset( $raw['category'] ) ? sanitize_text_field( $raw['category'] ) : 'Custom',
-            'type'          => $type,
-            'transition'    => isset( $raw['transition'] ) ? sanitize_text_field( $raw['transition'] ) : 'slide',
-            'width'         => isset( $raw['width'] ) ? max( 320, min( 2400, intval( $raw['width'] ) ) ) : 1200,
-            'height'        => isset( $raw['height'] ) ? max( 240, min( 1200, intval( $raw['height'] ) ) ) : 580,
-            'tabletHeight'  => isset( $raw['tabletHeight'] ) ? max( 220, min( 1000, intval( $raw['tabletHeight'] ) ) ) : 480,
-            'mobileHeight'  => isset( $raw['mobileHeight'] ) ? max( 200, min( 900, intval( $raw['mobileHeight'] ) ) ) : 420,
-            'layout'        => array(
+            'id'                   => $id,
+            'slug'                 => sanitize_title( $slug_raw ),
+            'name'                 => $name,
+            'description'          => isset( $raw['description'] ) ? sanitize_textarea_field( $raw['description'] ) : '',
+            'category'             => isset( $raw['category'] ) ? sanitize_text_field( $raw['category'] ) : 'Custom',
+            'type'                 => $type,
+            'transition'           => isset( $raw['transition'] ) && in_array( $raw['transition'], $allowed_transitions, true ) ? $raw['transition'] : 'slide',
+            'transitionDurationMs' => isset( $raw['transitionDurationMs'] ) ? max( 250, min( 1500, intval( $raw['transitionDurationMs'] ) ) ) : 600,
+            'width'                => isset( $raw['width'] ) ? max( 320, min( 2400, intval( $raw['width'] ) ) ) : 1200,
+            'height'               => isset( $raw['height'] ) ? max( 240, min( 1200, intval( $raw['height'] ) ) ) : 580,
+            'tabletHeight'         => isset( $raw['tabletHeight'] ) ? max( 220, min( 1000, intval( $raw['tabletHeight'] ) ) ) : 480,
+            'mobileHeight'         => isset( $raw['mobileHeight'] ) ? max( 200, min( 900, intval( $raw['mobileHeight'] ) ) ) : 420,
+            'layout'               => array(
                 'mode'               => isset( $layout_in['mode'] ) && 'fullwidth' === $layout_in['mode'] ? 'fullwidth' : 'boxed',
                 'contentWidthMode'   => isset( $layout_in['contentWidthMode'] ) && 'custom' === $layout_in['contentWidthMode'] ? 'custom' : 'theme',
                 'contentMaxWidth'    => isset( $layout_in['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout_in['contentMaxWidth'] ) ) ) : 1200,
                 'showSafeAreaGuides' => ! isset( $layout_in['showSafeAreaGuides'] ) || ! empty( $layout_in['showSafeAreaGuides'] ),
             ),
-            'controls'      => isset( $raw['controls'] ) && is_array( $raw['controls'] ) ? $raw['controls'] : array( 'arrows' => true, 'bullets' => true, 'autoplay' => true, 'touchSwipe' => true ),
-            'dynamicSource' => isset( $raw['dynamicSource'] ) && is_array( $raw['dynamicSource'] ) ? $raw['dynamicSource'] : array( 'enabled' => false ),
-            'slides'        => $slides_out,
-            'updatedAt'     => gmdate( 'c' ),
+            'controls'             => isset( $raw['controls'] ) && is_array( $raw['controls'] ) ? $raw['controls'] : array( 'arrows' => true, 'bullets' => true, 'autoplay' => true, 'touchSwipe' => true ),
+            'dynamicSource'        => isset( $raw['dynamicSource'] ) && is_array( $raw['dynamicSource'] ) ? $raw['dynamicSource'] : array( 'enabled' => false ),
+            'slides'               => $slides_out,
+            'updatedAt'            => gmdate( 'c' ),
         );
 
         if ( isset( $raw['staticOverlay'] ) && is_array( $raw['staticOverlay'] ) ) {
@@ -839,10 +859,13 @@ ${
                 }
             }
             $sanitized['staticOverlay'] = array(
-                'enabled'      => ! empty( $raw['staticOverlay']['enabled'] ),
-                'title'        => isset( $raw['staticOverlay']['title'] ) ? sanitize_text_field( $raw['staticOverlay']['title'] ) : 'Static Overlay',
-                'showInEditor' => ! isset( $raw['staticOverlay']['showInEditor'] ) || ! empty( $raw['staticOverlay']['showInEditor'] ),
-                'layers'       => $ov_layers,
+                'enabled'         => ! empty( $raw['staticOverlay']['enabled'] ),
+                'title'           => isset( $raw['staticOverlay']['title'] ) ? sanitize_text_field( $raw['staticOverlay']['title'] ) : 'Static Overlay',
+                'showInEditor'    => ! isset( $raw['staticOverlay']['showInEditor'] ) || ! empty( $raw['staticOverlay']['showInEditor'] ),
+                'backdropColor'   => self::sanitize_safe_hex( isset( $raw['staticOverlay']['backdropColor'] ) ? $raw['staticOverlay']['backdropColor'] : '', '#0f172a' ),
+                'backdropOpacity' => isset( $raw['staticOverlay']['backdropOpacity'] ) ? max( 0, min( 0.85, floatval( $raw['staticOverlay']['backdropOpacity'] ) ) ) : 0,
+                'backdropBlurPx'  => isset( $raw['staticOverlay']['backdropBlurPx'] ) ? max( 0, min( 16, intval( $raw['staticOverlay']['backdropBlurPx'] ) ) ) : 0,
+                'layers'          => $ov_layers,
             );
         }
 
@@ -1230,6 +1253,99 @@ class ProSliders_Dynamic_Generator {
     return '';
   }
 
+  function hexToRgba(hex, alpha, fallbackHex) {
+    const pick = function (raw) {
+      if (typeof raw !== 'string') return null;
+      let c = raw.trim().replace(/^#/, '');
+      if (/^[0-9a-f]{3}$/i.test(c)) {
+        c = c.charAt(0) + c.charAt(0) + c.charAt(1) + c.charAt(1) + c.charAt(2) + c.charAt(2);
+      }
+      if (!/^[0-9a-f]{6}$/i.test(c)) return null;
+      const n = parseInt(c, 16);
+      return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+    };
+    const rgb = pick(hex) || pick(fallbackHex || '#0f172a') || { r: 15, g: 23, b: 42 };
+    const a = Math.max(0, Math.min(1, Math.round(Number(alpha) * 1000) / 1000));
+    return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+  }
+
+  function getScrimBackground(bg) {
+    if (!bg || bg.scrimDirection === 'none') return 'none';
+    const op = Math.min(0.95, Math.max(0, Number(bg.scrimOpacity) || 0));
+    if (op <= 0) return 'none';
+    const c1 = bg.scrimColor || '#0f172a';
+    const c2 = bg.scrimColorEnd || '#1e3a8a';
+    const mid = op * 0.55;
+    const soft = op * 0.08;
+    if (bg.scrimDirection === 'left') {
+      return 'linear-gradient(90deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)';
+    }
+    if (bg.scrimDirection === 'right') {
+      return 'linear-gradient(270deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)';
+    }
+    if (bg.scrimDirection === 'top') {
+      return 'linear-gradient(180deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)';
+    }
+    if (bg.scrimDirection === 'bottom') {
+      return 'linear-gradient(0deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)';
+    }
+    if (bg.scrimDirection === 'radial') {
+      return 'radial-gradient(ellipse at center, ' + hexToRgba(c1, op * 0.12) + ' 0%, ' + hexToRgba(c1, mid) + ' 58%, ' + hexToRgba(c1, op) + ' 100%)';
+    }
+    if (bg.scrimDirection === 'gradient') {
+      return 'linear-gradient(135deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c2, op * 0.72) + ' 100%)';
+    }
+    return hexToRgba(c1, op);
+  }
+
+  function getLayerShadowStyles(layer) {
+    const st = (layer && layer.style) || {};
+    const preset = st.shadow || 'none';
+    if (preset === 'none') return {};
+    const isGlow = preset === 'glow-soft' || preset === 'glow-strong';
+    const color = st.shadowColor || (isGlow ? '#3b82f6' : '#000000');
+    const strengthRaw = Number.isFinite(Number(st.shadowStrength)) ? Number(st.shadowStrength) : 60;
+    const s = Math.max(0.05, Math.min(1, strengthRaw / 100));
+    const bgVal = String(st.backgroundColor || '').trim().toLowerCase();
+    const hasBg = bgVal !== '' && bgVal !== 'transparent' && bgVal !== 'rgba(0,0,0,0)' && bgVal !== 'rgba(0, 0, 0, 0)';
+    const isTextOnly = (layer.type === 'heading' || layer.type === 'text' || layer.type === 'counter') && !hasBg;
+    if (preset === 'soft') {
+      return isTextOnly
+        ? { textShadow: '0 2px ' + Math.round(8 + 6 * s) + 'px ' + hexToRgba(color, 0.35 + 0.35 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(4 + 4 * s) + 'px ' + Math.round(12 + 10 * s) + 'px -2px ' + hexToRgba(color, 0.18 + 0.25 * s, '#000000') };
+    }
+    if (preset === 'elevated') {
+      return isTextOnly
+        ? { textShadow: '0 3px ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#000000') + ', 0 8px ' + Math.round(20 + 16 * s) + 'px ' + hexToRgba(color, 0.25 + 0.3 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(10 + 10 * s) + 'px ' + Math.round(24 + 20 * s) + 'px -6px ' + hexToRgba(color, 0.28 + 0.36 * s, '#000000') + ', 0 4px 10px -2px ' + hexToRgba(color, 0.14 + 0.18 * s, '#000000') };
+    }
+    if (preset === 'glow-soft') {
+      return isTextOnly
+        ? { textShadow: '0 0 ' + Math.round(8 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 16 * s) + 'px ' + hexToRgba(color, 0.2 + 0.3 * s, '#3b82f6') }
+        : { boxShadow: '0 0 ' + Math.round(12 + 14 * s) + 'px ' + hexToRgba(color, 0.3 + 0.38 * s, '#3b82f6') + ', 0 0 ' + Math.round(24 + 18 * s) + 'px -2px ' + hexToRgba(color, 0.16 + 0.24 * s, '#3b82f6') };
+    }
+    return isTextOnly
+      ? { textShadow: '0 0 ' + Math.round(6 + 6 * s) + 'px ' + hexToRgba(color, 0.7 + 0.28 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 18 * s) + 'px ' + hexToRgba(color, 0.5 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(32 + 24 * s) + 'px ' + hexToRgba(color, 0.28 + 0.3 * s, '#3b82f6') }
+      : { boxShadow: '0 0 ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.55 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(26 + 24 * s) + 'px ' + Math.round(1 + 3 * s) + 'px ' + hexToRgba(color, 0.32 + 0.35 * s, '#3b82f6') };
+  }
+
+  function getSlideTransitionAnimation(transition, role, dir, durationMs) {
+    const dur = Math.min(1500, Math.max(250, Number(durationMs) || 600)) + 'ms';
+    const easing = transition === 'fade' ? 'ease-in-out' : 'cubic-bezier(0.22, 1, 0.36, 1)';
+    if (transition === 'fade') return (role === 'in' ? 'ssTransFadeIn' : 'ssTransFadeOut') + ' ' + dur + ' ' + easing + ' both';
+    if (transition === 'zoom') return (role === 'in' ? 'ssTransZoomIn' : 'ssTransZoomOut') + ' ' + dur + ' ' + easing + ' both';
+    if (transition === 'parallax-slide') {
+      const k = role === 'in'
+        ? (dir === 'prev' ? 'ssTransParallaxInPrev' : 'ssTransParallaxInNext')
+        : (dir === 'prev' ? 'ssTransParallaxOutPrev' : 'ssTransParallaxOutNext');
+      return k + ' ' + dur + ' ' + easing + ' both';
+    }
+    const k = role === 'in'
+      ? (dir === 'prev' ? 'ssTransSlideInPrev' : 'ssTransSlideInNext')
+      : (dir === 'prev' ? 'ssTransSlideOutPrev' : 'ssTransSlideOutNext');
+    return k + ' ' + dur + ' ' + easing + ' both';
+  }
+
   function initSlider(root) {
     if (root.getAttribute('data-ps-initialized') === '1') return;
     let config;
@@ -1442,10 +1558,13 @@ class ProSliders_Dynamic_Generator {
     function buildLayerElement(layer, metrics) {
       if (!layer || !layer.visible) return null;
       const el = document.createElement(layer.type === 'button' ? 'a' : 'div');
-      el.className = 'ss-layer ss-anim-' + ((layer.animation && layer.animation.inEffect) || 'fade');
+      const anim = layer.animation || {};
+      const inMap = { fade: 'ssFade', slideUp: 'ssSlideUp', slideDown: 'ssSlideDown', slideLeft: 'ssSlideLeft', slideRight: 'ssSlideRight', zoomIn: 'ssZoomIn', revealClip: 'ssRevealClip', blurIn: 'ssBlurIn', rotateIn: 'ssRotateIn' };
+      el.className = 'ss-layer';
       el.style.zIndex = String(layer.zIndex || 1);
 
       const style = layer.style || {};
+      const shadowStyles = getLayerShadowStyles(layer);
       el.style.color = style.color || '#ffffff';
       el.style.fontFamily = FONT_FAMILIES[style.fontFamily] || FONT_FAMILIES.sans;
       el.style.fontWeight = String(style.fontWeight || 500);
@@ -1457,9 +1576,26 @@ class ProSliders_Dynamic_Generator {
         el.style.border = style.borderWidth + 'px solid ' + style.borderColor;
       }
       if (style.borderRadius) el.style.borderRadius = style.borderRadius + 'px';
+      if (layer.type !== 'progress') {
+        if (shadowStyles.textShadow) el.style.textShadow = shadowStyles.textShadow;
+        if (shadowStyles.boxShadow) el.style.boxShadow = shadowStyles.boxShadow;
+      }
 
-      el.style.animationDuration = ((layer.animation && layer.animation.durationMs) || 700) + 'ms';
-      el.style.animationDelay = ((layer.animation && layer.animation.delayMs) || 0) + 'ms';
+      const durMs = Math.max(100, Math.min(5000, Number(anim.durationMs) || 700));
+      const delayMs = Math.max(0, Math.min(10000, Number(anim.delayMs) || 0));
+      const easing = anim.easing || 'cubic-bezier(0.16, 1, 0.3, 1)';
+      const animParts = [];
+      if (inMap[anim.inEffect]) {
+        animParts.push(inMap[anim.inEffect] + ' ' + durMs + 'ms ' + easing + ' ' + delayMs + 'ms both');
+      }
+      if (anim.loopEffect === 'float' || anim.loopEffect === 'pulse') {
+        const lName = anim.loopEffect === 'float' ? 'ssLoopFloat' : 'ssLoopPulse';
+        const lDur = Math.max(800, Math.min(12000, Number(anim.loopDurationMs) || 3200));
+        animParts.push(lName + ' ' + lDur + 'ms ease-in-out ' + (delayMs + durMs) + 'ms infinite');
+      }
+      if (animParts.length) {
+        el.style.animation = animParts.join(', ');
+      }
 
       if (layer.type === 'button') {
         el.href = sanitizeSafeUrl(layer.subValue || '#', false) || '#';
@@ -1497,6 +1633,7 @@ class ProSliders_Dynamic_Generator {
         head.style.display = 'flex';
         head.style.justifyContent = 'space-between';
         head.style.marginBottom = '4px';
+        if (shadowStyles.textShadow) head.style.textShadow = shadowStyles.textShadow;
         const s1 = document.createElement('span');
         s1.textContent = layer.content || 'Progress';
         const s2 = document.createElement('span');
@@ -1508,10 +1645,11 @@ class ProSliders_Dynamic_Generator {
         track.style.borderRadius = '999px';
         track.style.background = 'rgba(255,255,255,0.25)';
         track.style.overflow = 'hidden';
+        if (shadowStyles.boxShadow) track.style.boxShadow = shadowStyles.boxShadow;
         const fill = document.createElement('div');
         fill.style.width = pct + '%';
         fill.style.height = '100%';
-        fill.style.background = '#3b82f6';
+        fill.style.background = (style.backgroundColor && style.backgroundColor !== 'transparent') ? style.backgroundColor : '#3b82f6';
         track.appendChild(fill);
         el.appendChild(head);
         el.appendChild(track);
@@ -1547,24 +1685,42 @@ class ProSliders_Dynamic_Generator {
     function renderStaticOverlay() {
       const existing = root.querySelector('.ss-static-overlay');
       if (existing) existing.remove();
-      if (!config.staticOverlay || !config.staticOverlay.enabled || !Array.isArray(config.staticOverlay.layers) || !config.staticOverlay.layers.length) {
-        return;
-      }
+      const ov = config.staticOverlay;
+      if (!ov || !ov.enabled) return;
+      const hasLayers = Array.isArray(ov.layers) && ov.layers.length > 0;
+      const bdOp = Math.min(0.85, Math.max(0, Number(ov.backdropOpacity) || 0));
+      const bdBlur = Math.min(16, Math.max(0, Number(ov.backdropBlurPx) || 0));
+      if (!hasLayers && bdOp <= 0 && bdBlur <= 0) return;
+
       const metrics = getViewportMetrics();
       const overlay = document.createElement('div');
       overlay.className = 'ss-static-overlay';
-      overlay.setAttribute('aria-label', config.staticOverlay.title || 'Static Overlay');
-      const overlayBox = document.createElement('div');
-      overlayBox.className = 'ss-content-box';
-      config.staticOverlay.layers.forEach(function (layer) {
-        const el = buildLayerElement(layer, metrics);
-        if (el) overlayBox.appendChild(el);
-      });
-      overlay.appendChild(overlayBox);
+      overlay.setAttribute('aria-label', ov.title || 'Static Overlay');
+      if (bdOp > 0 || bdBlur > 0) {
+        const bd = document.createElement('div');
+        bd.className = 'ss-overlay-backdrop';
+        if (bdOp > 0) bd.style.backgroundColor = hexToRgba(ov.backdropColor || '#0f172a', bdOp);
+        if (bdBlur > 0) {
+          bd.style.backdropFilter = 'blur(' + bdBlur + 'px)';
+          bd.style.webkitBackdropFilter = 'blur(' + bdBlur + 'px)';
+        }
+        overlay.appendChild(bd);
+      }
+      if (hasLayers) {
+        const overlayBox = document.createElement('div');
+        overlayBox.className = 'ss-content-box';
+        ov.layers.forEach(function (layer) {
+          const el = buildLayerElement(layer, metrics);
+          if (el) overlayBox.appendChild(el);
+        });
+        overlay.appendChild(overlayBox);
+      }
       root.appendChild(overlay);
     }
 
     let dotsContainer = null;
+    let activeFrameEl = null;
+    let cleanupTimer = null;
 
     function updateDots() {
       if (!dotsContainer) return;
@@ -1580,52 +1736,128 @@ class ProSliders_Dynamic_Generator {
       });
     }
 
-    function renderSlide(index) {
-      const slide = config.slides[index];
+    function buildSlideFrame(slide, animateMedia) {
       const frame = document.createElement('div');
       frame.className = 'ss-slide is-active';
       const bg = slide.background || {};
-      const safeBgImg = bg.type === 'image' ? sanitizeSafeUrl(bg.imageUrl || '', true) : '';
-      if (safeBgImg) {
-        frame.style.backgroundImage = 'url("' + safeBgImg + '")';
-        frame.style.backgroundPosition = (bg.focalX || 50) + '% ' + (bg.focalY || 50) + '%';
-      } else if (bg.type === 'color') {
-        frame.style.background = bg.color || '#0f172a';
-      } else {
-        frame.style.background = bg.gradient || '#0f172a';
+      frame.style.backgroundColor = bg.color || '#0f172a';
+
+      const mediaWrap = document.createElement('div');
+      mediaWrap.className = 'ss-media-wrap';
+      const mediaInner = document.createElement('div');
+      mediaInner.className = 'ss-media-inner';
+
+      if (animateMedia && bg.kenBurns && bg.kenBurns !== 'none') {
+        const kbMap = { zoomIn: 'ssKbIn', zoomOut: 'ssKbOut', panLeft: 'ssKbPanLeft', panRight: 'ssKbPanRight' };
+        if (kbMap[bg.kenBurns]) {
+          const kbDur = Math.max(5, Number(bg.kenBurnsDurationSec) || 12) + 's';
+          const kbTiming = (bg.kenBurns === 'panLeft' || bg.kenBurns === 'panRight') ? 'ease-in-out' : 'ease-out';
+          mediaInner.style.animation = kbMap[bg.kenBurns] + ' ' + kbDur + ' ' + kbTiming + ' forwards';
+        }
       }
 
-      if (bg.scrimOpacity && bg.scrimDirection !== 'none') {
-        const op = Math.min(0.85, Math.max(0, Number(bg.scrimOpacity) || 0));
+      const mediaOp = bg.mediaOpacity !== undefined ? Math.min(1, Math.max(0, Number(bg.mediaOpacity))) : 1;
+      const blurPx = bg.blurPx !== undefined ? Math.min(24, Math.max(0, Number(bg.blurPx) || 0)) : 0;
+      const blendMode = bg.blendMode || 'normal';
+      const safeBgImg = sanitizeSafeUrl(bg.imageUrl || '', true);
+      const safeBgVid = bg.type === 'video' ? sanitizeSafeUrl(bg.videoUrl || '', false) : '';
+
+      let mediaNode = null;
+      if (bg.type === 'video' && safeBgVid) {
+        mediaNode = document.createElement('video');
+        mediaNode.className = 'ss-media-el';
+        mediaNode.src = safeBgVid;
+        mediaNode.autoplay = true;
+        mediaNode.muted = true;
+        mediaNode.loop = true;
+        mediaNode.playsInline = true;
+        if (safeBgImg) mediaNode.poster = safeBgImg;
+        mediaNode.style.objectPosition = (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%';
+      } else if ((bg.type === 'image' || bg.type === 'video') && safeBgImg) {
+        mediaNode = document.createElement('img');
+        mediaNode.className = 'ss-media-el';
+        mediaNode.src = safeBgImg;
+        mediaNode.alt = bg.imageAlt || slide.title || 'Slide background';
+        if (root.getAttribute('data-lazy') === '1') mediaNode.loading = 'lazy';
+        mediaNode.style.objectPosition = (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%';
+      } else if (bg.type === 'gradient') {
+        mediaNode = document.createElement('div');
+        mediaNode.className = 'ss-media-el';
+        mediaNode.style.backgroundImage = bg.gradient || 'none';
+      }
+      if (mediaNode) {
+        mediaNode.style.opacity = String(mediaOp);
+        if (blurPx > 0) {
+          mediaNode.style.filter = 'blur(' + blurPx + 'px)';
+          mediaNode.style.transform = 'scale(1.06)';
+        }
+        if (blendMode !== 'normal') {
+          mediaNode.style.mixBlendMode = blendMode;
+        }
+        mediaInner.appendChild(mediaNode);
+      }
+      mediaWrap.appendChild(mediaInner);
+      frame.appendChild(mediaWrap);
+
+      const scrimBg = getScrimBackground(bg);
+      if (scrimBg !== 'none') {
         const scrim = document.createElement('div');
         scrim.className = 'ss-scrim';
-        if (bg.scrimDirection === 'left') {
-          scrim.style.background = 'linear-gradient(90deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)';
-        } else if (bg.scrimDirection === 'bottom') {
-          scrim.style.background = 'linear-gradient(0deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)';
-        } else {
-          scrim.style.background = 'rgba(15, 23, 42, ' + op + ')';
-        }
+        scrim.style.background = scrimBg;
         frame.appendChild(scrim);
       }
 
       const contentBox = document.createElement('div');
       contentBox.className = 'ss-content-box';
       frame.appendChild(contentBox);
-      stage.replaceChildren(frame);
 
       const metrics = getViewportMetrics();
       (slide.layers || []).forEach(function (layer) {
         const el = buildLayerElement(layer, metrics);
         if (el) contentBox.appendChild(el);
       });
+      return frame;
+    }
+
+    function renderSlide(index, direction, animateTransition) {
+      const slide = config.slides[index];
+      const nextFrame = buildSlideFrame(slide, true);
+      const transType = config.transition || 'slide';
+      const transDur = Math.min(1500, Math.max(250, Number(config.transitionDurationMs) || 600));
+
+      if (cleanupTimer) {
+        window.clearTimeout(cleanupTimer);
+        cleanupTimer = null;
+      }
+
+      if (animateTransition && activeFrameEl && activeFrameEl.parentNode === stage) {
+        const outgoing = activeFrameEl;
+        outgoing.style.zIndex = '1';
+        outgoing.style.pointerEvents = 'none';
+        outgoing.style.animation = getSlideTransitionAnimation(transType, 'out', direction || 'next', transDur);
+        nextFrame.style.zIndex = '2';
+        nextFrame.style.animation = getSlideTransitionAnimation(transType, 'in', direction || 'next', transDur);
+        stage.appendChild(nextFrame);
+        cleanupTimer = window.setTimeout(function () {
+          if (outgoing.parentNode === stage) outgoing.remove();
+          cleanupTimer = null;
+        }, transDur + 60);
+      } else {
+        stage.replaceChildren(nextFrame);
+      }
+
+      activeFrameEl = nextFrame;
       updateDots();
     }
 
-    function goTo(nextIdx) {
+    function goTo(nextIdx, explicitDir) {
       const total = config.slides.length;
-      current = ((nextIdx % total) + total) % total;
-      renderSlide(current);
+      if (total <= 1) return;
+      const target = ((nextIdx % total) + total) % total;
+      if (target === current) return;
+      const dir = explicitDir || (nextIdx >= current ? 'next' : 'prev');
+      current = target;
+      renderSlide(current, dir, true);
     }
 
     if (config.controls && config.controls.arrows && config.slides.length > 1) {
@@ -1760,15 +1992,39 @@ class ProSliders_Dynamic_Generator {
 .ss-stage, .ss-slide {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   background-size: cover;
   background-position: center;
+}
+
+.ss-media-wrap,
+.ss-media-inner {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ss-media-el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
 }
 
 .ss-scrim {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  z-index: 1;
+  z-index: 2;
+}
+
+.ss-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
 }
 
 .ss-content-box {
@@ -1837,12 +2093,40 @@ class ProSliders_Dynamic_Generator {
 .ss-anim-fade { animation-name: ssFade; }
 .ss-anim-slideUp { animation-name: ssSlideUp; }
 .ss-anim-slideDown { animation-name: ssSlideDown; }
+.ss-anim-slideLeft { animation-name: ssSlideLeft; }
+.ss-anim-slideRight { animation-name: ssSlideRight; }
 .ss-anim-zoomIn { animation-name: ssZoomIn; }
+.ss-anim-revealClip { animation-name: ssRevealClip; }
+.ss-anim-blurIn { animation-name: ssBlurIn; }
+.ss-anim-rotateIn { animation-name: ssRotateIn; }
 
 @keyframes ssFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ssSlideUp { from { opacity: 0; transform: translate3d(0, 28px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes ssSlideDown { from { opacity: 0; transform: translate3d(0, -24px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes ssSlideLeft { from { opacity: 0; transform: translate3d(34px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes ssSlideRight { from { opacity: 0; transform: translate3d(-34px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes ssZoomIn { from { opacity: 0; transform: scale3d(0.88, 0.88, 1); } to { opacity: 1; transform: scale3d(1, 1, 1); } }
+@keyframes ssRevealClip { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes ssBlurIn { from { opacity: 0; filter: blur(10px); transform: scale3d(1.04, 1.04, 1); } to { opacity: 1; filter: blur(0); transform: scale3d(1, 1, 1); } }
+@keyframes ssRotateIn { from { opacity: 0; transform: perspective(600px) rotateX(18deg) translate3d(0, 20px, 0); } to { opacity: 1; transform: perspective(600px) rotateX(0deg) translate3d(0, 0, 0); } }
+@keyframes ssLoopFloat { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -8px, 0); } }
+@keyframes ssLoopPulse { 0%, 100% { transform: scale3d(1, 1, 1); } 50% { transform: scale3d(1.03, 1.03, 1); } }
+@keyframes ssKbIn { from { transform: scale3d(1, 1, 1); } to { transform: scale3d(1.12, 1.12, 1); } }
+@keyframes ssKbOut { from { transform: scale3d(1.12, 1.12, 1); } to { transform: scale3d(1, 1, 1); } }
+@keyframes ssKbPanLeft { from { transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0); } to { transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0); } }
+@keyframes ssKbPanRight { from { transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0); } to { transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0); } }
+@keyframes ssTransSlideInNext { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes ssTransSlideOutNext { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-100%, 0, 0); } }
+@keyframes ssTransSlideInPrev { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes ssTransSlideOutPrev { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+@keyframes ssTransFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ssTransFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ssTransZoomIn { from { opacity: 0; transform: scale3d(1.09, 1.09, 1); } to { opacity: 1; transform: scale3d(1, 1, 1); } }
+@keyframes ssTransZoomOut { from { opacity: 1; transform: scale3d(1, 1, 1); } to { opacity: 0; transform: scale3d(0.94, 0.94, 1); } }
+@keyframes ssTransParallaxInNext { from { transform: translate3d(100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
+@keyframes ssTransParallaxOutNext { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(-28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
+@keyframes ssTransParallaxInPrev { from { transform: translate3d(-100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
+@keyframes ssTransParallaxOutPrev { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
 
 .ss-arrow {
   position: absolute;
@@ -1910,7 +2194,13 @@ class ProSliders_Dynamic_Generator {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ss-layer { animation-duration: 0.01ms !important; }
+  .prosliders-root *,
+  .prosliders-root *::before,
+  .prosliders-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 `;
 
@@ -1934,6 +2224,14 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Fixed missing Dark Scrim overlay inside the WordPress Admin Live Preview modal and fixed missing slide-change transitions across both WP Admin Preview and the live WordPress frontend.
+* Added full dual-frame slide transition animations (Slide, Crossfade, Zoom, Parallax Slide with configurable duration 250-1500ms), all 9 layer entrance animations, loop effects (Float, Pulse), and Ken Burns backdrop motion with prefers-reduced-motion support.
+* Added separated Backdrop Media controls (image/video URL, Media Opacity, Background Blur, Blend Mode, Base Color), expanded Scrim & Vignette Overlay controls (Solid, Left, Right, Top, Bottom, Radial Vignette, Dual-Tone Gradient with custom color(s) and 0-95% opacity), and Static Overlay Backdrop Tint & Blur controls.
+* Added per-layer Opacity slider and smart Drop Shadow & Glow presets (None, Soft Shadow, Elevated Shadow, Soft Glow, Strong Glow) with custom color and strength (10-100%) across Studio, WP Admin Builder, Gutenberg Block Preview, and Frontend runtime.
+* Hardened PHP REST sanitization with strict hex color, blend mode, scrim direction, transition, and numeric clamping allowlists.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.7.0 =
 * Added consistent per-device Layer Width Sizing across ProSliders Studio, WordPress Admin Builder, Gutenberg Block Preview, and Frontend runtime with four modes: Auto, Fixed (px), Percent (%), and Min-Max Range (clamp) plus smart defaults per layer type and edge-safe clamping.
 * Added all-screen responsive typography and element scaling for Desktop, Tablet, and Mobile: automatic proportional font, padding, and media height scaling when overrides are unset, container-aware fluid scaling on intermediate screens, per-device Line Height, Text Align, Padding, and Height overrides, one-click 'Auto-Fit Slide' layout helper, and WordPress theme CSS typography isolation.
 * Brought WordPress Admin Builder into visual parity with ProSliders Studio: identical 3-pane layout (256px / 1fr / 310px), crisp inline SVG vector icons, segmented device and width controls, Undo/Redo stack, grid toggle, checkerboard Static Overlay card, canvas width/font badges, and dark Studio-style responsive Live Preview modal.

@@ -20,9 +20,11 @@ import {
   getKenBurnsAnimation,
   getLoopAnimationName,
   getScrimBackground,
+  getStaticOverlayBackdropStyle,
   LayerVisualContent,
   ParticleOverlay,
   ShapeDividerSvg,
+  SlideBackdropMedia,
 } from './SlideVisualEffects';
 
 interface EditorCanvasProps {
@@ -464,38 +466,37 @@ export function EditorCanvas({
           onSelectLayer(null);
         }}
       >
-        {/* Background Layer (Active slide serves as reference backdrop in Static Overlay mode) */}
-        <div
+        {/* Background Media Layer (separated from scrim and content layers) */}
+        <SlideBackdropMedia
           key={`bg-${slide.id}-${playKey}`}
-          className={`absolute inset-0 transition-opacity ${
-            isEditingStaticOverlay ? 'opacity-70' : 'opacity-100'
-          }`}
-          style={{
-            backgroundColor: slide.background.color,
-            backgroundImage:
-              slide.background.type === 'gradient' ? slide.background.gradient : undefined,
-            animation: kbAnim,
-          }}
-        >
-          {slide.background.type === 'image' && slide.background.imageUrl && !bgImgError && (
-            <img
-              src={slide.background.imageUrl}
-              alt={slide.background.imageAlt || slide.title}
-              referrerPolicy="no-referrer"
-              onError={() => setBgImgError(true)}
-              className="h-full w-full object-cover select-none pointer-events-none"
-              style={{
-                objectPosition: `${slide.background.focalX}% ${slide.background.focalY}%`,
-              }}
-            />
-          )}
-        </div>
+          background={slide.background}
+          alt={slide.background.imageAlt || slide.title}
+          kbAnim={kbAnim}
+          dimmed={isEditingStaticOverlay}
+          imageFailed={bgImgError}
+          onImageError={() => setBgImgError(true)}
+        />
 
-        {/* Contrast Scrim */}
+        {/* Contrast Scrim / Vignette / Gradient Overlay */}
         <div
+          data-testid="canvas-scrim-overlay"
           className="pointer-events-none absolute inset-0 z-[2]"
           style={{ background: getScrimBackground(slide.background) }}
         />
+
+        {/* Static Overlay Backdrop Tint & Blur (full stage behind overlay layers) */}
+        {(isEditingStaticOverlay || showLiveOverlayPreviewOnSlide) &&
+          (() => {
+            const overlayBackdrop = getStaticOverlayBackdropStyle(staticOverlay);
+            if (!overlayBackdrop) return null;
+            return (
+              <div
+                data-testid="canvas-static-overlay-backdrop"
+                className="pointer-events-none absolute inset-0 z-[18]"
+                style={overlayBackdrop}
+              />
+            );
+          })()}
 
         {/* Particles */}
         <ParticleOverlay preset={slide.particles} />

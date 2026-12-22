@@ -88,9 +88,10 @@ export function WordPressPluginView({
           </h1>
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
             Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
-            installable WordPress {config.testedUpTo}+ plugin archive with a Studio-matched WP Admin
-            visual editor, consistent per-device layer width modes and responsive font scaling,
-            full-width boxed content layouts, an interactive Gutenberg block, and{' '}
+            installable WordPress {config.testedUpTo}+ plugin archive (v{config.version}) with a
+            Studio-matched WP Admin visual editor, full scrim/vignette and media opacity controls,
+            layer opacity and shadow/glow effects, animated slide transitions and Ken Burns motion,
+            responsive font and width scaling, an interactive Gutenberg block, and{' '}
             <code className="font-mono text-xs">.ss3</code> import.
           </p>
         </div>

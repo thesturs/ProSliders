@@ -8,7 +8,36 @@ import type {
   ShapeDividerConfig,
   SlideBackground,
   SlideLayer,
+  SlideTransitionType,
+  StaticOverlayConfig,
 } from '../types/slider';
+
+export function parseHexToRgb(
+  hex: string | undefined,
+  fallback: { r: number; g: number; b: number } = { r: 15, g: 23, b: 42 }
+): { r: number; g: number; b: number } {
+  if (!hex || typeof hex !== 'string') return fallback;
+  let cleaned = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(cleaned)) {
+    cleaned = cleaned
+      .split('')
+      .map((c) => c + c)
+      .join('');
+  }
+  if (!/^[0-9a-f]{6}$/i.test(cleaned)) return fallback;
+  const num = parseInt(cleaned, 16);
+  return {
+    r: (num >> 16) & 255,
+    g: (num >> 8) & 255,
+    b: num & 255,
+  };
+}
+
+export function hexToRgba(hex: string | undefined, alpha: number, fallbackHex = '#0f172a'): string {
+  const { r, g, b } = parseHexToRgb(hex, parseHexToRgb(fallbackHex));
+  const clamped = Math.max(0, Math.min(1, Math.round(alpha * 1000) / 1000));
+  return `rgba(${r},${g},${b},${clamped})`;
+}
 
 export function getInAnimationName(effect: InAnimationType): string {
   switch (effect) {
@@ -62,19 +91,259 @@ export function getKenBurnsAnimation(
   }
 }
 
+export function getSlideTransitionAnimation(
+  transition: SlideTransitionType,
+  role: 'incoming' | 'outgoing',
+  direction: 'next' | 'prev',
+  durationMs: number
+): string {
+  const dur = `${Math.max(250, Math.min(1500, durationMs || 600))}ms`;
+  const easing = transition === 'fade' ? 'ease-in-out' : 'cubic-bezier(0.22, 1, 0.36, 1)';
+  if (transition === 'fade') {
+    return `${role === 'incoming' ? 'ps-trans-fade-in' : 'ps-trans-fade-out'} ${dur} ${easing} both`;
+  }
+  if (transition === 'zoom') {
+    return `${role === 'incoming' ? 'ps-trans-zoom-in' : 'ps-trans-zoom-out'} ${dur} ${easing} both`;
+  }
+  if (transition === 'parallax-slide') {
+    const key =
+      role === 'incoming'
+        ? direction === 'next'
+          ? 'ps-trans-parallax-in-next'
+          : 'ps-trans-parallax-in-prev'
+        : direction === 'next'
+        ? 'ps-trans-parallax-out-next'
+        : 'ps-trans-parallax-out-prev';
+    return `${key} ${dur} ${easing} both`;
+  }
+  // default: slide
+  const key =
+    role === 'incoming'
+      ? direction === 'next'
+        ? 'ps-trans-slide-in-next'
+        : 'ps-trans-slide-in-prev'
+      : direction === 'next'
+      ? 'ps-trans-slide-out-next'
+      : 'ps-trans-slide-out-prev';
+  return `${key} ${dur} ${easing} both`;
+}
+
 export function getScrimBackground(bg: SlideBackground): string {
-  if (bg.scrimDirection === 'none' || bg.scrimOpacity <= 0) return 'none';
-  const a = bg.scrimOpacity;
-  const mid = Math.round(a * 0.55 * 100) / 100;
+  const opacity = Math.max(0, Math.min(0.95, Number(bg.scrimOpacity) || 0));
+  if (bg.scrimDirection === 'none' || opacity <= 0) return 'none';
+  const primary = bg.scrimColor || '#0f172a';
+  const secondary = bg.scrimColorEnd || '#1e3a8a';
+  const mid = opacity * 0.55;
+  const soft = opacity * 0.08;
   switch (bg.scrimDirection) {
     case 'left':
-      return `linear-gradient(90deg, rgba(15,23,42,${a}) 0%, rgba(15,23,42,${mid}) 52%, rgba(15,23,42,0.08) 100%)`;
+      return `linear-gradient(90deg, ${hexToRgba(primary, opacity)} 0%, ${hexToRgba(primary, mid)} 52%, ${hexToRgba(primary, soft)} 100%)`;
+    case 'right':
+      return `linear-gradient(270deg, ${hexToRgba(primary, opacity)} 0%, ${hexToRgba(primary, mid)} 52%, ${hexToRgba(primary, soft)} 100%)`;
+    case 'top':
+      return `linear-gradient(180deg, ${hexToRgba(primary, opacity)} 0%, ${hexToRgba(primary, mid)} 48%, ${hexToRgba(primary, soft * 0.7)} 100%)`;
     case 'bottom':
-      return `linear-gradient(0deg, rgba(15,23,42,${a}) 0%, rgba(15,23,42,${mid}) 48%, rgba(15,23,42,0.05) 100%)`;
+      return `linear-gradient(0deg, ${hexToRgba(primary, opacity)} 0%, ${hexToRgba(primary, mid)} 48%, ${hexToRgba(primary, soft * 0.7)} 100%)`;
+    case 'radial':
+      return `radial-gradient(ellipse at center, ${hexToRgba(primary, opacity * 0.12)} 0%, ${hexToRgba(primary, mid)} 58%, ${hexToRgba(primary, opacity)} 100%)`;
+    case 'gradient':
+      return `linear-gradient(135deg, ${hexToRgba(primary, opacity)} 0%, ${hexToRgba(secondary, opacity * 0.72)} 100%)`;
     case 'full':
     default:
-      return `rgba(15,23,42,${a})`;
+      return hexToRgba(primary, opacity);
   }
+}
+
+export function getStaticOverlayBackdropStyle(
+  overlay: StaticOverlayConfig | undefined
+): React.CSSProperties | null {
+  if (!overlay) return null;
+  const opacity = Math.max(0, Math.min(0.85, Number(overlay.backdropOpacity) || 0));
+  const blurPx = Math.max(0, Math.min(16, Number(overlay.backdropBlurPx) || 0));
+  if (opacity <= 0 && blurPx <= 0) return null;
+  return {
+    backgroundColor: opacity > 0 ? hexToRgba(overlay.backdropColor || '#0f172a', opacity) : undefined,
+    backdropFilter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
+    WebkitBackdropFilter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
+  };
+}
+
+export function getLayerShadowStyles(layer: SlideLayer): {
+  textShadow?: string;
+  boxShadow?: string;
+} {
+  const preset = layer.style.shadow || 'none';
+  if (preset === 'none') return {};
+
+  const isGlow = preset === 'glow-soft' || preset === 'glow-strong';
+  const defaultColor = isGlow ? '#3b82f6' : '#000000';
+  const color = layer.style.shadowColor || defaultColor;
+  const strengthRaw =
+    typeof layer.style.shadowStrength === 'number' && !Number.isNaN(layer.style.shadowStrength)
+      ? layer.style.shadowStrength
+      : 60;
+  const s = Math.max(0.05, Math.min(1, strengthRaw / 100));
+
+  const bgVal = (layer.style.backgroundColor || '').trim().toLowerCase();
+  const hasVisibleBg =
+    bgVal !== '' &&
+    bgVal !== 'transparent' &&
+    bgVal !== 'rgba(0,0,0,0)' &&
+    bgVal !== 'rgba(0, 0, 0, 0)';
+  const isTextOnly =
+    (layer.type === 'heading' || layer.type === 'text' || layer.type === 'counter') &&
+    !hasVisibleBg;
+
+  if (preset === 'soft') {
+    if (isTextOnly) {
+      return {
+        textShadow: `0 2px ${Math.round(8 + 6 * s)}px ${hexToRgba(color, 0.35 + 0.35 * s, '#000000')}`,
+      };
+    }
+    return {
+      boxShadow: `0 ${Math.round(4 + 4 * s)}px ${Math.round(12 + 10 * s)}px -2px ${hexToRgba(color, 0.18 + 0.25 * s, '#000000')}`,
+    };
+  }
+
+  if (preset === 'elevated') {
+    if (isTextOnly) {
+      return {
+        textShadow: `0 3px ${Math.round(10 + 10 * s)}px ${hexToRgba(color, 0.45 + 0.4 * s, '#000000')}, 0 8px ${Math.round(20 + 16 * s)}px ${hexToRgba(color, 0.25 + 0.3 * s, '#000000')}`,
+      };
+    }
+    return {
+      boxShadow: `0 ${Math.round(10 + 10 * s)}px ${Math.round(24 + 20 * s)}px -6px ${hexToRgba(color, 0.28 + 0.36 * s, '#000000')}, 0 4px 10px -2px ${hexToRgba(color, 0.14 + 0.18 * s, '#000000')}`,
+    };
+  }
+
+  if (preset === 'glow-soft') {
+    if (isTextOnly) {
+      return {
+        textShadow: `0 0 ${Math.round(8 + 10 * s)}px ${hexToRgba(color, 0.45 + 0.4 * s, '#3b82f6')}, 0 0 ${Math.round(18 + 16 * s)}px ${hexToRgba(color, 0.2 + 0.3 * s, '#3b82f6')}`,
+      };
+    }
+    return {
+      boxShadow: `0 0 ${Math.round(12 + 14 * s)}px ${hexToRgba(color, 0.3 + 0.38 * s, '#3b82f6')}, 0 0 ${Math.round(24 + 18 * s)}px -2px ${hexToRgba(color, 0.16 + 0.24 * s, '#3b82f6')}`,
+    };
+  }
+
+  // glow-strong
+  if (isTextOnly) {
+    return {
+      textShadow: `0 0 ${Math.round(6 + 6 * s)}px ${hexToRgba(color, 0.7 + 0.28 * s, '#3b82f6')}, 0 0 ${Math.round(18 + 18 * s)}px ${hexToRgba(color, 0.5 + 0.35 * s, '#3b82f6')}, 0 0 ${Math.round(32 + 24 * s)}px ${hexToRgba(color, 0.28 + 0.3 * s, '#3b82f6')}`,
+    };
+  }
+  return {
+    boxShadow: `0 0 ${Math.round(10 + 10 * s)}px ${hexToRgba(color, 0.55 + 0.35 * s, '#3b82f6')}, 0 0 ${Math.round(26 + 24 * s)}px ${Math.round(1 + 3 * s)}px ${hexToRgba(color, 0.32 + 0.35 * s, '#3b82f6')}`,
+  };
+}
+
+export function SlideBackdropMedia({
+  background,
+  alt,
+  kbAnim,
+  dimmed = false,
+  parallaxTransform,
+  onImageError,
+  imageFailed = false,
+}: {
+  background: SlideBackground;
+  alt: string;
+  kbAnim?: string;
+  dimmed?: boolean;
+  parallaxTransform?: string;
+  onImageError?: () => void;
+  imageFailed?: boolean;
+}) {
+  const mediaOpacity =
+    typeof background.mediaOpacity === 'number'
+      ? Math.max(0, Math.min(1, background.mediaOpacity))
+      : 1;
+  const blurPx =
+    typeof background.blurPx === 'number'
+      ? Math.max(0, Math.min(24, background.blurPx))
+      : 0;
+  const blendMode = background.blendMode || 'normal';
+
+  const mediaStyle: React.CSSProperties = {
+    opacity: mediaOpacity,
+    filter: blurPx > 0 ? `blur(${blurPx}px)` : undefined,
+    mixBlendMode: blendMode !== 'normal' ? blendMode : undefined,
+    transform: blurPx > 0 ? 'scale(1.06)' : undefined,
+  };
+
+  return (
+    <div
+      className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity ${
+        dimmed ? 'opacity-70' : 'opacity-100'
+      }`}
+      style={{
+        backgroundColor: background.color || '#0f172a',
+      }}
+    >
+      <div
+        className="absolute inset-0 transition-transform duration-300 ease-out"
+        style={{
+          animation: kbAnim,
+          transform: parallaxTransform,
+        }}
+      >
+        {background.type === 'gradient' && (
+          <div
+            className="h-full w-full"
+            style={{
+              backgroundImage: background.gradient,
+              ...mediaStyle,
+            }}
+          />
+        )}
+
+        {background.type === 'image' && background.imageUrl && !imageFailed && (
+          <img
+            src={background.imageUrl}
+            alt={background.imageAlt || alt}
+            referrerPolicy="no-referrer"
+            onError={onImageError}
+            className="h-full w-full object-cover select-none"
+            style={{
+              objectPosition: `${background.focalX}% ${background.focalY}%`,
+              ...mediaStyle,
+            }}
+          />
+        )}
+
+        {background.type === 'video' && background.videoUrl && (
+          <video
+            src={background.videoUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            poster={background.imageUrl || undefined}
+            className="h-full w-full object-cover select-none"
+            style={{
+              objectPosition: `${background.focalX}% ${background.focalY}%`,
+              ...mediaStyle,
+            }}
+          />
+        )}
+
+        {background.type === 'video' && !background.videoUrl && background.imageUrl && !imageFailed && (
+          <img
+            src={background.imageUrl}
+            alt={background.imageAlt || alt}
+            referrerPolicy="no-referrer"
+            onError={onImageError}
+            className="h-full w-full object-cover select-none"
+            style={{
+              objectPosition: `${background.focalX}% ${background.focalY}%`,
+              ...mediaStyle,
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function ShapeDividerSvg({
@@ -266,12 +535,7 @@ export function LayerVisualContent({
       ? 'font-[var(--font-mono)] tabular-nums'
       : 'font-[var(--font-sans)]';
 
-  const shadowClass =
-    layer.style.shadow === 'elevated'
-      ? 'shadow-xl'
-      : layer.style.shadow === 'soft'
-      ? 'shadow-md'
-      : '';
+  const shadowStyles = getLayerShadowStyles(layer);
 
   const padX = resolvedPaddingX ?? layer.style.paddingX;
   const padY = resolvedPaddingY ?? layer.style.paddingY;
@@ -299,12 +563,13 @@ export function LayerVisualContent({
     maxWidth: '100%',
     boxSizing: 'border-box',
     overflowWrap: 'break-word',
+    ...shadowStyles,
   };
 
   if (layer.type === 'shape') {
     return (
       <div
-        className={`w-full ${shadowClass}`}
+        className="w-full"
         style={{
           ...baseBoxStyle,
           height: `${effectiveHeight ?? 6}px`,
@@ -335,7 +600,7 @@ export function LayerVisualContent({
               e.preventDefault();
             }
           }}
-          className={`transition-transform duration-150 hover:scale-[1.02] ${fontClass} ${shadowClass}`}
+          className={`transition-transform duration-150 hover:scale-[1.02] ${fontClass}`}
           style={btnStyle}
         >
           {content}
@@ -343,7 +608,7 @@ export function LayerVisualContent({
       );
     }
     return (
-      <div className={`${fontClass} ${shadowClass}`} style={btnStyle}>
+      <div className={fontClass} style={btnStyle}>
         {content}
       </div>
     );
@@ -351,7 +616,7 @@ export function LayerVisualContent({
 
   if (layer.type === 'counter') {
     return (
-      <div className={`w-full ${fontClass} ${shadowClass}`} style={baseBoxStyle}>
+      <div className={`w-full ${fontClass}`} style={baseBoxStyle}>
         <div className="leading-none">
           <AnimatedCounterValue
             target={layer.numericValue ?? 100}
@@ -380,12 +645,16 @@ export function LayerVisualContent({
             fontSize: `${Math.max(12, resolvedFontSize)}px`,
             fontWeight: layer.style.fontWeight,
             lineHeight,
+            textShadow: shadowStyles.textShadow,
           }}
         >
           <span className="truncate">{layer.content}</span>
           <span className="tabular-nums shrink-0">{pct}%</span>
         </div>
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/20">
+        <div
+          className="h-2.5 w-full overflow-hidden rounded-full bg-white/20"
+          style={{ boxShadow: shadowStyles.boxShadow }}
+        >
           <div
             className="h-full rounded-full transition-all duration-700"
             style={{
@@ -404,7 +673,7 @@ export function LayerVisualContent({
   if (layer.type === 'image') {
     return (
       <div
-        className={`w-full overflow-hidden bg-slate-900/60 ${shadowClass}`}
+        className="w-full overflow-hidden bg-slate-900/60"
         style={{
           borderRadius: `${layer.style.borderRadius}px`,
           borderColor: layer.style.borderColor,
@@ -412,6 +681,7 @@ export function LayerVisualContent({
           borderStyle: layer.style.borderWidth > 0 ? 'solid' : undefined,
           height: `${effectiveHeight ?? 200}px`,
           opacity: layer.style.opacity,
+          boxShadow: shadowStyles.boxShadow,
         }}
       >
         {layer.subValue && !imgFailed ? (
@@ -435,7 +705,7 @@ export function LayerVisualContent({
   if (layer.type === 'video') {
     return (
       <div
-        className={`flex w-full flex-col items-center justify-center gap-2.5 overflow-hidden bg-slate-900/85 text-white ${shadowClass}`}
+        className="flex w-full flex-col items-center justify-center gap-2.5 overflow-hidden bg-slate-900/85 text-white"
         style={{
           ...baseBoxStyle,
           height: `${effectiveHeight ?? 200}px`,
@@ -454,7 +724,7 @@ export function LayerVisualContent({
   // heading or text
   return (
     <div
-      className={`w-full break-words ${fontClass} ${shadowClass}`}
+      className={`w-full break-words ${fontClass}`}
       style={{
         ...baseBoxStyle,
         textWrap: layer.type === 'heading' ? 'balance' : 'pretty',

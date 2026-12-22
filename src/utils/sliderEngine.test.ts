@@ -32,6 +32,12 @@ import {
   generateWordPressPluginFiles,
 } from './wpPluginGenerator';
 import { createInitialProjects, TEMPLATE_LIBRARY } from '../data/templates';
+import {
+  getLayerShadowStyles,
+  getScrimBackground,
+  getSlideTransitionAnimation,
+  getStaticOverlayBackdropStyle,
+} from '../components/SlideVisualEffects';
 
 test('sliderReducer resolves per-device overrides and updates positions safely', () => {
   const layer = createDefaultLayer('heading', 0);
@@ -247,7 +253,80 @@ test('ss3Parser rejects empty or malformed files with actionable errors', async 
   );
 });
 
-test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width sizing, responsive scaling, and Studio parity', async () => {
+test('SlideVisualEffects computes scrims, vignettes, gradients, overlay backdrop, shadow/glow, and slide transitions', () => {
+  const baseBg = {
+    type: 'image' as const,
+    color: '#0f172a',
+    gradient: '',
+    imageUrl: '',
+    imageAlt: '',
+    focalX: 50,
+    focalY: 50,
+    scrimOpacity: 0.6,
+    scrimDirection: 'full' as const,
+    scrimColor: '#1e293b',
+    scrimColorEnd: '#7c3aed',
+    kenBurns: 'none' as const,
+    kenBurnsDurationSec: 12,
+  };
+
+  assert.equal(getScrimBackground({ ...baseBg, scrimOpacity: 0 }), 'none');
+  assert.equal(getScrimBackground({ ...baseBg, scrimDirection: 'none' }), 'none');
+  assert.match(getScrimBackground(baseBg), /^rgba\(30,41,59,0\.6\)$/);
+  assert.match(getScrimBackground({ ...baseBg, scrimDirection: 'left' }), /^linear-gradient\(90deg,/);
+  assert.match(getScrimBackground({ ...baseBg, scrimDirection: 'right' }), /^linear-gradient\(270deg,/);
+  assert.match(getScrimBackground({ ...baseBg, scrimDirection: 'top' }), /^linear-gradient\(180deg,/);
+  assert.match(getScrimBackground({ ...baseBg, scrimDirection: 'bottom' }), /^linear-gradient\(0deg,/);
+  assert.match(getScrimBackground({ ...baseBg, scrimDirection: 'radial' }), /^radial-gradient\(ellipse at center,/);
+  assert.match(
+    getScrimBackground({ ...baseBg, scrimDirection: 'gradient' }),
+    /^linear-gradient\(135deg, rgba\(30,41,59,0\.6\) 0%, rgba\(124,58,237,/
+  );
+
+  // Static overlay backdrop style
+  assert.equal(getStaticOverlayBackdropStyle(undefined), null);
+  assert.equal(
+    getStaticOverlayBackdropStyle({ ...createDefaultStaticOverlay(true), backdropOpacity: 0, backdropBlurPx: 0 }),
+    null
+  );
+  const backdrop = getStaticOverlayBackdropStyle({
+    ...createDefaultStaticOverlay(true),
+    backdropColor: '#0b1120',
+    backdropOpacity: 0.4,
+    backdropBlurPx: 8,
+  });
+  assert.ok(backdrop);
+  assert.match(String(backdrop.backgroundColor), /^rgba\(11,17,32,0\.4\)$/);
+  assert.equal(backdrop.backdropFilter, 'blur(8px)');
+
+  // Text-only heading gets textShadow; filled button gets boxShadow
+  const heading = createDefaultLayer('heading', 0);
+  heading.style.backgroundColor = 'transparent';
+  heading.style.shadow = 'glow-strong';
+  heading.style.shadowColor = '#ec4899';
+  heading.style.shadowStrength = 80;
+  const hShadow = getLayerShadowStyles(heading);
+  assert.match(String(hShadow.textShadow), /rgba\(236,72,153,/);
+  assert.equal(hShadow.boxShadow, undefined);
+
+  const btn = createDefaultLayer('button', 1);
+  btn.style.backgroundColor = '#2563eb';
+  btn.style.shadow = 'elevated';
+  btn.style.shadowColor = '#000000';
+  btn.style.shadowStrength = 70;
+  const bShadow = getLayerShadowStyles(btn);
+  assert.match(String(bShadow.boxShadow), /rgba\(0,0,0,/);
+  assert.equal(bShadow.textShadow, undefined);
+
+  // Dual-frame slide transitions
+  assert.match(getSlideTransitionAnimation('slide', 'incoming', 'next', 600), /ps-trans-slide-in-next 600ms/);
+  assert.match(getSlideTransitionAnimation('slide', 'outgoing', 'prev', 500), /ps-trans-slide-out-prev 500ms/);
+  assert.match(getSlideTransitionAnimation('fade', 'incoming', 'next', 400), /ps-trans-fade-in 400ms/);
+  assert.match(getSlideTransitionAnimation('zoom', 'outgoing', 'next', 800), /ps-trans-zoom-out 800ms/);
+  assert.match(getSlideTransitionAnimation('parallax-slide', 'incoming', 'prev', 1000), /ps-trans-parallax-in-prev 1000ms/);
+});
+
+test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.0 plugin with scrims, overlays, shadow/glow, and full animations', async () => {
   const projects = createInitialProjects();
   const files = generateWordPressPluginFiles(projects, DEFAULT_WP_PLUGIN_CONFIG);
   const paths = files.map((f) => f.path);
@@ -265,7 +344,7 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
 
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.7\.0/);
+  assert.match(mainPhp.content, /Version:\s+1\.8\.0/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
   assert.match(mainPhp.content, /define\(\s*'PROSLIDERS_BUILD_ID',\s*'[a-f0-9]{8}'\s*\)/);
   assert.match(mainPhp.content, /PROSLIDERS_DB_VERSION_KEY/);
@@ -312,6 +391,20 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(mainPhp.content, /\$clean_ov\['textAlign'\]/);
   assert.match(mainPhp.content, /\$clean_ov\['paddingX'\]/);
   assert.match(mainPhp.content, /\$clean_ov\['paddingY'\]/);
+  // v1.8.0 PHP sanitization for scrims, overlays, blend modes, media opacity/blur, shadow/glow, and transitions
+  assert.match(mainPhp.content, /function sanitize_safe_hex/);
+  assert.match(mainPhp.content, /'glow-soft'/);
+  assert.match(mainPhp.content, /'glow-strong'/);
+  assert.match(mainPhp.content, /'parallax-slide'/);
+  assert.match(mainPhp.content, /'scrimColorEnd'/);
+  assert.match(mainPhp.content, /'mediaOpacity'/);
+  assert.match(mainPhp.content, /'blurPx'/);
+  assert.match(mainPhp.content, /'blendMode'/);
+  assert.match(mainPhp.content, /'shadowColor'/);
+  assert.match(mainPhp.content, /'shadowStrength'/);
+  assert.match(mainPhp.content, /'transitionDurationMs'/);
+  assert.match(mainPhp.content, /'backdropOpacity'/);
+  assert.match(mainPhp.content, /'backdropBlurPx'/);
 
   // Modifying a slider changes the embedded PROSLIDERS_BUILD_ID so re-exports trigger auto-merge
   const modifiedProjects = structuredClone(projects);
@@ -339,12 +432,16 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(blockJs.content, /computePreviewWidthCss/);
   assert.match(blockJs.content, /computeAutoFontSize/);
   assert.match(blockJs.content, /ResizeObserver/);
+  assert.match(blockJs.content, /ps-gutenberg-overlay-backdrop/);
+  assert.match(blockJs.content, /getPreviewShadowStyle/);
+  assert.match(blockJs.content, /renderSlideBackdrop/);
   assert.match(blockJs.content, /edit=/);
   assert.doesNotMatch(blockJs.content, /dangerouslySetInnerHTML|\.innerHTML\s*=/);
 
   const blockCss = files.find((f) => f.path.endsWith('prosliders-block-editor.css'))!;
   assert.match(blockCss.content, /\.ps-gutenberg-static-overlay/);
   assert.match(blockCss.content, /\.ps-gutenberg-content-box/);
+  assert.match(blockCss.content, /\.ps-gutenberg-overlay-backdrop/);
   assert.match(blockCss.content, /overflow-wrap:\s*break-word/);
 
   const adminJs = files.find((f) => f.path.endsWith('prosliders-admin-editor.js'))!;
@@ -363,6 +460,13 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(adminJs.content, /ps-layer-badge/);
   assert.match(adminJs.content, /Auto-Fit Slide/);
   assert.match(adminJs.content, /widthMode/);
+  assert.match(adminJs.content, /previewGoTo/);
+  assert.match(adminJs.content, /buildPreviewSlideSlot/);
+  assert.match(adminJs.content, /getScrimCss/);
+  assert.match(adminJs.content, /getLayerShadowCss/);
+  assert.match(adminJs.content, /getSlideTransitionAnimCss/);
+  assert.match(adminJs.content, /getKenBurnsAnimCss/);
+  assert.match(adminJs.content, /ps-overlay-backdrop/);
   assert.match(adminJs.content, /X-WP-Nonce/);
   assert.match(adminJs.content, /params\.get\('edit'\)/);
   assert.doesNotMatch(adminJs.content, /\.innerHTML\s*=/);
@@ -371,6 +475,9 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(adminCss.content, /\.prosliders-admin-app\.is-fullscreen/);
   assert.match(adminCss.content, /\.ps-safe-guides/);
   assert.match(adminCss.content, /\.ps-segmented/);
+  assert.match(adminCss.content, /psAdminTransSlideInNext/);
+  assert.match(adminCss.content, /psAdminKbIn/);
+  assert.match(adminCss.content, /prefers-reduced-motion/);
   assert.match(adminCss.content, /256px minmax\(0, 1fr\) 310px/);
 
   const frontendJs = files.find((f) => f.path.endsWith('prosliders-frontend.js'))!;
@@ -383,6 +490,9 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(frontendJs.content, /data-layout-mode/);
   assert.match(frontendJs.content, /resolveLayerForViewport/);
   assert.match(frontendJs.content, /applyResponsiveStylesToElement/);
+  assert.match(frontendJs.content, /getScrimBackground/);
+  assert.match(frontendJs.content, /getLayerShadowStyles/);
+  assert.match(frontendJs.content, /getSlideTransitionAnimation/);
   assert.match(frontendJs.content, /ResizeObserver/);
   assert.doesNotMatch(frontendJs.content, /\.innerHTML\s*=/);
 
@@ -395,6 +505,12 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.7.0 plugin with width si
   assert.match(frontendCss.content, /\.ss-content-box/);
   assert.match(frontendCss.content, /\.prosliders-root \.ss-layer/);
   assert.match(frontendCss.content, /min-height:\s*40px/);
+  assert.match(frontendCss.content, /ssTransSlideInNext/);
+  assert.match(frontendCss.content, /ssKbIn/);
+  assert.match(frontendCss.content, /ssLoopFloat/);
+  assert.match(frontendCss.content, /ssRevealClip/);
+  assert.match(frontendCss.content, /ssRotateIn/);
+  assert.match(frontendCss.content, /prefers-reduced-motion/);
 
   const ss3Php = files.find((f) => f.path.endsWith('class-ss3-importer.php'))!;
   assert.match(ss3Php.content, /static-slide/);

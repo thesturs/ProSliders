@@ -31,15 +31,30 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
 .ps-gutenberg-slide {
   position: absolute;
   inset: 0;
-  background-size: cover;
-  background-position: center;
-  transition: opacity 180ms ease;
+  overflow: hidden;
+  transition: opacity 220ms ease;
+}
+
+.ps-gutenberg-media-el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
 }
 
 .ps-gutenberg-scrim {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: 2;
+}
+
+.ps-gutenberg-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
 }
 
 .ps-gutenberg-content-box {
@@ -287,32 +302,146 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
     return base + sep + 'edit=' + encodeURIComponent(String(slider.id));
   }
 
-  function getSlideBgStyle(bg) {
-    if (!bg) return { background: '#0f172a' };
-    var safeImg = bg.type === 'image' ? sanitizeSafeUrl(bg.imageUrl || '', true) : '';
-    if (safeImg) {
-      return {
-        backgroundImage: 'url("' + safeImg + '")',
-        backgroundPosition: (bg.focalX || 50) + '% ' + (bg.focalY || 50) + '%',
-        backgroundSize: 'cover',
-      };
+  function parseHexRgb(hex, fallback) {
+    var fb = fallback || { r: 15, g: 23, b: 42 };
+    if (!hex || typeof hex !== 'string') return fb;
+    var c = hex.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(c)) {
+      c = c.charAt(0) + c.charAt(0) + c.charAt(1) + c.charAt(1) + c.charAt(2) + c.charAt(2);
     }
-    if (bg.type === 'color') {
-      return { background: bg.color || '#0f172a' };
+    if (!/^[0-9a-f]{6}$/i.test(c)) return fb;
+    var n = parseInt(c, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function hexToRgba(hex, alpha, fallbackHex) {
+    var rgb = parseHexRgb(hex, parseHexRgb(fallbackHex || '#0f172a'));
+    var a = Math.max(0, Math.min(1, Math.round(Number(alpha) * 1000) / 1000));
+    return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+  }
+
+  function renderSlideBackdrop(bg, title) {
+    if (!bg) return el('div', { style: { position: 'absolute', inset: 0, backgroundColor: '#0f172a' } });
+    var baseColor = bg.color || '#0f172a';
+    var mediaOp = bg.mediaOpacity !== undefined ? Math.min(1, Math.max(0, Number(bg.mediaOpacity))) : 1;
+    var blurPx = bg.blurPx !== undefined ? Math.min(24, Math.max(0, Number(bg.blurPx) || 0)) : 0;
+    var blend = bg.blendMode || 'normal';
+    var mediaStyle = {
+      opacity: mediaOp,
+      filter: blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none',
+      transform: blurPx > 0 ? 'scale(1.06)' : 'none',
+      mixBlendMode: blend !== 'normal' ? blend : 'normal',
+      objectPosition: (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%',
+    };
+    var safeImg = sanitizeSafeUrl(bg.imageUrl || '', true);
+    var safeVid = bg.type === 'video' ? sanitizeSafeUrl(bg.videoUrl || '', false) : '';
+    var child = null;
+    if (bg.type === 'video' && safeVid) {
+      child = el('video', {
+        className: 'ps-gutenberg-media-el',
+        src: safeVid,
+        autoPlay: true,
+        muted: true,
+        loop: true,
+        playsInline: true,
+        poster: safeImg || undefined,
+        style: mediaStyle,
+      });
+    } else if ((bg.type === 'image' || bg.type === 'video') && safeImg) {
+      child = el('img', {
+        className: 'ps-gutenberg-media-el',
+        src: safeImg,
+        alt: bg.imageAlt || title || 'Slide background',
+        style: mediaStyle,
+      });
+    } else if (bg.type === 'gradient') {
+      child = el('div', {
+        style: {
+          width: '100%',
+          height: '100%',
+          backgroundImage: bg.gradient || 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+          opacity: mediaOp,
+          filter: mediaStyle.filter,
+          transform: mediaStyle.transform,
+          mixBlendMode: mediaStyle.mixBlendMode,
+        },
+      });
     }
-    return { background: bg.gradient || 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)' };
+    return el('div', { style: { position: 'absolute', inset: 0, overflow: 'hidden', backgroundColor: baseColor } }, child);
   }
 
   function getScrimStyle(bg) {
-    if (!bg || !bg.scrimOpacity || bg.scrimDirection === 'none') return null;
-    var op = Math.min(0.85, Math.max(0, Number(bg.scrimOpacity) || 0));
+    if (!bg || bg.scrimDirection === 'none') return null;
+    var op = Math.min(0.95, Math.max(0, Number(bg.scrimOpacity) || 0));
+    if (op <= 0) return null;
+    var c1 = bg.scrimColor || '#0f172a';
+    var c2 = bg.scrimColorEnd || '#1e3a8a';
+    var mid = op * 0.55;
+    var soft = op * 0.08;
     if (bg.scrimDirection === 'left') {
-      return { background: 'linear-gradient(90deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)' };
+      return { background: 'linear-gradient(90deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)' };
+    }
+    if (bg.scrimDirection === 'right') {
+      return { background: 'linear-gradient(270deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)' };
+    }
+    if (bg.scrimDirection === 'top') {
+      return { background: 'linear-gradient(180deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)' };
     }
     if (bg.scrimDirection === 'bottom') {
-      return { background: 'linear-gradient(0deg, rgba(15,23,42,' + op + ') 0%, rgba(15,23,42,0) 75%)' };
+      return { background: 'linear-gradient(0deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)' };
     }
-    return { background: 'rgba(15, 23, 42, ' + op + ')' };
+    if (bg.scrimDirection === 'radial') {
+      return { background: 'radial-gradient(ellipse at center, ' + hexToRgba(c1, op * 0.12) + ' 0%, ' + hexToRgba(c1, mid) + ' 58%, ' + hexToRgba(c1, op) + ' 100%)' };
+    }
+    if (bg.scrimDirection === 'gradient') {
+      return { background: 'linear-gradient(135deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c2, op * 0.72) + ' 100%)' };
+    }
+    return { background: hexToRgba(c1, op) };
+  }
+
+  function getOverlayBackdropStyle(overlay) {
+    if (!overlay) return null;
+    var op = Math.min(0.85, Math.max(0, Number(overlay.backdropOpacity) || 0));
+    var blur = Math.min(16, Math.max(0, Number(overlay.backdropBlurPx) || 0));
+    if (op <= 0 && blur <= 0) return null;
+    var st = {};
+    if (op > 0) st.backgroundColor = hexToRgba(overlay.backdropColor || '#0f172a', op);
+    if (blur > 0) {
+      st.backdropFilter = 'blur(' + blur + 'px)';
+      st.WebkitBackdropFilter = 'blur(' + blur + 'px)';
+    }
+    return st;
+  }
+
+  function getPreviewShadowStyle(layer) {
+    var style = (layer && layer.style) || {};
+    var preset = style.shadow || 'none';
+    if (preset === 'none') return {};
+    var isGlow = preset === 'glow-soft' || preset === 'glow-strong';
+    var color = style.shadowColor || (isGlow ? '#3b82f6' : '#000000');
+    var strengthRaw = Number.isFinite(Number(style.shadowStrength)) ? Number(style.shadowStrength) : 60;
+    var s = Math.min(1, Math.max(0.05, strengthRaw / 100));
+    var bgVal = String(style.backgroundColor || '').trim().toLowerCase();
+    var hasBg = bgVal !== '' && bgVal !== 'transparent' && bgVal !== 'rgba(0,0,0,0)' && bgVal !== 'rgba(0, 0, 0, 0)';
+    var isTextOnly = (layer.type === 'heading' || layer.type === 'text' || layer.type === 'counter') && !hasBg;
+    if (preset === 'soft') {
+      return isTextOnly
+        ? { textShadow: '0 2px ' + Math.round(8 + 6 * s) + 'px ' + hexToRgba(color, 0.35 + 0.35 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(4 + 4 * s) + 'px ' + Math.round(12 + 10 * s) + 'px -2px ' + hexToRgba(color, 0.18 + 0.25 * s, '#000000') };
+    }
+    if (preset === 'elevated') {
+      return isTextOnly
+        ? { textShadow: '0 3px ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#000000') + ', 0 8px ' + Math.round(20 + 16 * s) + 'px ' + hexToRgba(color, 0.25 + 0.3 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(10 + 10 * s) + 'px ' + Math.round(24 + 20 * s) + 'px -6px ' + hexToRgba(color, 0.28 + 0.36 * s, '#000000') + ', 0 4px 10px -2px ' + hexToRgba(color, 0.14 + 0.18 * s, '#000000') };
+    }
+    if (preset === 'glow-soft') {
+      return isTextOnly
+        ? { textShadow: '0 0 ' + Math.round(8 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 16 * s) + 'px ' + hexToRgba(color, 0.2 + 0.3 * s, '#3b82f6') }
+        : { boxShadow: '0 0 ' + Math.round(12 + 14 * s) + 'px ' + hexToRgba(color, 0.3 + 0.38 * s, '#3b82f6') + ', 0 0 ' + Math.round(24 + 18 * s) + 'px -2px ' + hexToRgba(color, 0.16 + 0.24 * s, '#3b82f6') };
+    }
+    return isTextOnly
+      ? { textShadow: '0 0 ' + Math.round(6 + 6 * s) + 'px ' + hexToRgba(color, 0.7 + 0.28 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 18 * s) + 'px ' + hexToRgba(color, 0.5 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(32 + 24 * s) + 'px ' + hexToRgba(color, 0.28 + 0.3 * s, '#3b82f6') }
+      : { boxShadow: '0 0 ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.55 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(26 + 24 * s) + 'px ' + Math.round(1 + 3 * s) + 'px ' + hexToRgba(color, 0.32 + 0.35 * s, '#3b82f6') };
   }
 
   var FONT_FAMILIES = {
@@ -436,6 +565,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
     var padY = Math.max(0, Math.round(geo.paddingY * scale));
     var widthCss = computePreviewWidthCss(geo, scale);
 
+    var shadowStyle = getPreviewShadowStyle(layer);
     var outerStyle = {
       left: geo.x + '%',
       top: geo.y + '%',
@@ -456,6 +586,8 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
           : 'transparent',
       borderRadius: (style.borderRadius || 0) + 'px',
       padding: padY + 'px ' + padX + 'px',
+      textShadow: layer.type === 'progress' ? undefined : shadowStyle.textShadow,
+      boxShadow: layer.type === 'progress' ? undefined : shadowStyle.boxShadow,
     };
 
     var inner = null;
@@ -994,6 +1126,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
           ? activeSlide.layers.map(function (lyr) { return renderPreviewLayer(lyr, 'sl-' + safeSlideIdx, previewDevice, fluidScale); })
           : [];
 
+        var overlayBackdropStyle = hasOverlay ? getOverlayBackdropStyle(selectedSlider.staticOverlay) : null;
         var overlayNode = hasOverlay
           ? el(
               'div',
@@ -1001,11 +1134,12 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
                 className: 'ps-gutenberg-static-overlay',
                 'aria-label': selectedSlider.staticOverlay.title || 'Static Overlay',
               },
+              overlayBackdropStyle ? el('div', { className: 'ps-gutenberg-overlay-backdrop', style: overlayBackdropStyle }) : null,
               el(
                 'div',
                 {
                   className: 'ps-gutenberg-content-box',
-                  style: { maxWidth: contentBoxMaxWidth },
+                  style: { maxWidth: contentBoxMaxWidth, zIndex: 16 },
                 },
                 selectedSlider.staticOverlay.layers.map(function (ol) { return renderPreviewLayer(ol, 'ov', previewDevice, fluidScale); })
               )
@@ -1073,8 +1207,8 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
               'div',
               {
                 className: 'ps-gutenberg-slide',
-                style: getSlideBgStyle(activeSlide.background),
               },
+              renderSlideBackdrop(activeSlide.background, activeSlide.title),
               scrimStyle ? el('div', { className: 'ps-gutenberg-scrim', style: scrimStyle }) : null,
               el(
                 'div',

@@ -14,12 +14,15 @@ import {
   Wand2,
 } from 'lucide-react';
 import type {
+  BackgroundBlendMode,
   DeviceMode,
   InAnimationType,
   KenBurnsType,
+  LayerShadowPreset,
   LayerWidthMode,
   LoopAnimationType,
   ParticlePreset,
+  ScrimDirection,
   ShapeDividerType,
   Slide,
   SlideLayer,
@@ -940,6 +943,143 @@ export function InspectorPanel({
                       </div>
                     </div>
                   </div>
+                  {/* Layer Opacity, Drop Shadow & Glow */}
+                  <div className="space-y-3 border-t border-slate-100 pt-3">
+                    <h4 className="text-xs font-semibold text-slate-800">Opacity, Shadow & Glow</h4>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-[11px] text-slate-600">
+                        <label htmlFor="style-opacity">Layer Opacity</label>
+                        <span className="tabular-nums font-medium text-slate-700">
+                          {Math.round((selectedLayer.style.opacity ?? 1) * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        id="style-opacity"
+                        data-testid="inspector-layer-opacity"
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={selectedLayer.style.opacity ?? 1}
+                        onChange={(e) =>
+                          onUpdateLayer({
+                            ...selectedLayer,
+                            style: { ...selectedLayer.style, opacity: Number(e.target.value) },
+                          })
+                        }
+                        className="w-full accent-blue-600"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="style-shadow" className="mb-1 block text-[11px] text-slate-500">
+                        Drop Shadow / Glow
+                      </label>
+                      <select
+                        id="style-shadow"
+                        data-testid="inspector-layer-shadow"
+                        value={selectedLayer.style.shadow || 'none'}
+                        onChange={(e) => {
+                          const nextPreset = e.target.value as LayerShadowPreset;
+                          const isGlow =
+                            nextPreset === 'glow-soft' || nextPreset === 'glow-strong';
+                          const currentColor = selectedLayer.style.shadowColor;
+                          const nextColor =
+                            isGlow && (!currentColor || currentColor.toLowerCase() === '#000000')
+                              ? '#3b82f6'
+                              : !isGlow && !currentColor
+                              ? '#000000'
+                              : currentColor;
+                          onUpdateLayer({
+                            ...selectedLayer,
+                            style: {
+                              ...selectedLayer.style,
+                              shadow: nextPreset,
+                              shadowColor: nextColor,
+                              shadowStrength: selectedLayer.style.shadowStrength ?? 60,
+                            },
+                          });
+                        }}
+                        className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs"
+                      >
+                        <option value="none">None</option>
+                        <option value="soft">Soft Shadow</option>
+                        <option value="elevated">Elevated Shadow</option>
+                        <option value="glow-soft">Soft Glow</option>
+                        <option value="glow-strong">Strong Glow</option>
+                      </select>
+                    </div>
+
+                    {selectedLayer.style.shadow && selectedLayer.style.shadow !== 'none' && (
+                      <div className="grid grid-cols-2 gap-2 items-end">
+                        <div>
+                          <label htmlFor="style-shadow-color" className="mb-1 block text-[11px] text-slate-500">
+                            Effect Color
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              id="style-shadow-color"
+                              type="color"
+                              value={
+                                selectedLayer.style.shadowColor ||
+                                (selectedLayer.style.shadow.startsWith('glow') ? '#3b82f6' : '#000000')
+                              }
+                              onChange={(e) =>
+                                onUpdateLayer({
+                                  ...selectedLayer,
+                                  style: { ...selectedLayer.style, shadowColor: e.target.value },
+                                })
+                              }
+                              className="h-7 w-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Shadow or glow hex color"
+                              value={
+                                selectedLayer.style.shadowColor ||
+                                (selectedLayer.style.shadow.startsWith('glow') ? '#3b82f6' : '#000000')
+                              }
+                              onChange={(e) =>
+                                onUpdateLayer({
+                                  ...selectedLayer,
+                                  style: { ...selectedLayer.style, shadowColor: e.target.value },
+                                })
+                              }
+                              className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="mb-1 flex items-center justify-between text-[11px] text-slate-500">
+                            <label htmlFor="style-shadow-strength">Strength</label>
+                            <span className="tabular-nums">
+                              {selectedLayer.style.shadowStrength ?? 60}%
+                            </span>
+                          </div>
+                          <input
+                            id="style-shadow-strength"
+                            type="range"
+                            min={10}
+                            max={100}
+                            step={5}
+                            value={selectedLayer.style.shadowStrength ?? 60}
+                            onChange={(e) =>
+                              onUpdateLayer({
+                                ...selectedLayer,
+                                style: {
+                                  ...selectedLayer.style,
+                                  shadowStrength: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-blue-600"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Layer Animation */}
@@ -1122,6 +1262,87 @@ export function InspectorPanel({
               </label>
             </div>
 
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              <h4 className="text-xs font-semibold text-slate-800">Overlay Backdrop Tint</h4>
+              <div>
+                <label htmlFor="overlay-backdrop-color" className="mb-1 block text-[11px] text-slate-500">
+                  Tint Color
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="overlay-backdrop-color"
+                    type="color"
+                    value={staticOverlay.backdropColor || '#0f172a'}
+                    onChange={(e) =>
+                      onUpdateStaticOverlay?.({
+                        ...staticOverlay,
+                        backdropColor: e.target.value,
+                      })
+                    }
+                    className="h-7 w-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                  />
+                  <input
+                    type="text"
+                    aria-label="Overlay backdrop hex color"
+                    value={staticOverlay.backdropColor || '#0f172a'}
+                    onChange={(e) =>
+                      onUpdateStaticOverlay?.({
+                        ...staticOverlay,
+                        backdropColor: e.target.value,
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                  <label htmlFor="overlay-backdrop-opacity">Tint Opacity</label>
+                  <span className="tabular-nums">
+                    {Math.round((staticOverlay.backdropOpacity ?? 0) * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="overlay-backdrop-opacity"
+                  type="range"
+                  min={0}
+                  max={0.85}
+                  step={0.05}
+                  value={staticOverlay.backdropOpacity ?? 0}
+                  onChange={(e) =>
+                    onUpdateStaticOverlay?.({
+                      ...staticOverlay,
+                      backdropOpacity: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-indigo-600"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                  <label htmlFor="overlay-backdrop-blur">Backdrop Blur</label>
+                  <span className="tabular-nums">{staticOverlay.backdropBlurPx ?? 0}px</span>
+                </div>
+                <input
+                  id="overlay-backdrop-blur"
+                  type="range"
+                  min={0}
+                  max={16}
+                  step={1}
+                  value={staticOverlay.backdropBlurPx ?? 0}
+                  onChange={(e) =>
+                    onUpdateStaticOverlay?.({
+                      ...staticOverlay,
+                      backdropBlurPx: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-indigo-600"
+                />
+              </div>
+            </div>
+
             <div className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600 leading-relaxed">
               <h4 className="font-semibold text-slate-800">Interaction Behavior</h4>
               <p>
@@ -1161,8 +1382,8 @@ export function InspectorPanel({
 
             <div className="space-y-2.5 border-t border-slate-100 pt-3">
               <h4 className="text-xs font-semibold text-slate-800">Backdrop</h4>
-              <div className="grid grid-cols-3 gap-1 rounded-lg bg-slate-100 p-1">
-                {(['image', 'gradient', 'color'] as const).map((bgType) => (
+              <div className="grid grid-cols-4 gap-1 rounded-lg bg-slate-100 p-1">
+                {(['image', 'video', 'gradient', 'color'] as const).map((bgType) => (
                   <button
                     key={bgType}
                     type="button"
@@ -1179,7 +1400,7 @@ export function InspectorPanel({
                         },
                       })
                     }
-                    className={`rounded-md py-1.5 text-xs font-medium capitalize ${
+                    className={`rounded-md py-1.5 text-[11px] font-medium capitalize ${
                       slide.background.type === bgType
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600'
@@ -1222,26 +1443,271 @@ export function InspectorPanel({
                 </div>
               )}
 
-              <div>
-                <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
-                  <span>Contrast Scrim</span>
-                  <span className="tabular-nums">{Math.round(slide.background.scrimOpacity * 100)}%</span>
+              {slide.background.type === 'video' && (
+                <div className="space-y-1.5">
+                  <label htmlFor="bg-video-url" className="block text-[11px] text-slate-500">
+                    Background Video URL (MP4 / WebM)
+                  </label>
+                  <input
+                    id="bg-video-url"
+                    type="text"
+                    placeholder="https://example.com/hero.mp4"
+                    value={slide.background.videoUrl || ''}
+                    onChange={(e) =>
+                      onUpdateSlide({
+                        ...slide,
+                        background: { ...slide.background, videoUrl: e.target.value },
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-mono"
+                  />
                 </div>
-                <input
-                  type="range"
-                  aria-label="Contrast scrim opacity"
-                  min={0}
-                  max={0.85}
-                  step={0.05}
-                  value={slide.background.scrimOpacity}
-                  onChange={(e) =>
-                    onUpdateSlide({
-                      ...slide,
-                      background: { ...slide.background, scrimOpacity: Number(e.target.value) },
-                    })
-                  }
-                  className="w-full accent-blue-600"
-                />
+              )}
+
+              <div className="grid grid-cols-2 gap-2 items-end">
+                <div>
+                  <label htmlFor="bg-base-color" className="mb-1 block text-[11px] text-slate-500">
+                    Base Color
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="bg-base-color"
+                      type="color"
+                      value={
+                        slide.background.color?.startsWith('#') ? slide.background.color : '#0f172a'
+                      }
+                      onChange={(e) =>
+                        onUpdateSlide({
+                          ...slide,
+                          background: { ...slide.background, color: e.target.value },
+                        })
+                      }
+                      className="h-7 w-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Backdrop base color hex"
+                      value={slide.background.color || '#0f172a'}
+                      onChange={(e) =>
+                        onUpdateSlide({
+                          ...slide,
+                          background: { ...slide.background, color: e.target.value },
+                        })
+                      }
+                      className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+                {slide.background.type !== 'color' && (
+                  <div>
+                    <label htmlFor="bg-blend-mode" className="mb-1 block text-[11px] text-slate-500">
+                      Blend Mode
+                    </label>
+                    <select
+                      id="bg-blend-mode"
+                      value={slide.background.blendMode || 'normal'}
+                      onChange={(e) =>
+                        onUpdateSlide({
+                          ...slide,
+                          background: {
+                            ...slide.background,
+                            blendMode: e.target.value as BackgroundBlendMode,
+                          },
+                        })
+                      }
+                      className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs"
+                    >
+                      <option value="normal">Normal</option>
+                      <option value="multiply">Multiply</option>
+                      <option value="screen">Screen</option>
+                      <option value="overlay">Overlay</option>
+                      <option value="soft-light">Soft Light</option>
+                      <option value="darken">Darken</option>
+                      <option value="lighten">Lighten</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {slide.background.type !== 'color' && (
+                <div className="space-y-2.5 pt-1">
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                      <label htmlFor="bg-media-opacity">Media Opacity</label>
+                      <span className="tabular-nums">
+                        {Math.round((slide.background.mediaOpacity ?? 1) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      id="bg-media-opacity"
+                      data-testid="inspector-media-opacity"
+                      type="range"
+                      min={0.1}
+                      max={1}
+                      step={0.05}
+                      value={slide.background.mediaOpacity ?? 1}
+                      onChange={(e) =>
+                        onUpdateSlide({
+                          ...slide,
+                          background: { ...slide.background, mediaOpacity: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                      <label htmlFor="bg-blur-px">Background Blur</label>
+                      <span className="tabular-nums">{slide.background.blurPx ?? 0}px</span>
+                    </div>
+                    <input
+                      id="bg-blur-px"
+                      data-testid="inspector-bg-blur"
+                      type="range"
+                      min={0}
+                      max={24}
+                      step={1}
+                      value={slide.background.blurPx ?? 0}
+                      onChange={(e) =>
+                        onUpdateSlide({
+                          ...slide,
+                          background: { ...slide.background, blurPx: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-blue-600"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Scrim, Vignette & Gradient Overlay */}
+              <div className="space-y-2.5 border-t border-slate-100 pt-3">
+                <h4 className="text-xs font-semibold text-slate-800">Scrim & Vignette Overlay</h4>
+
+                <div>
+                  <label htmlFor="scrim-direction" className="mb-1 block text-[11px] text-slate-500">
+                    Overlay Style
+                  </label>
+                  <select
+                    id="scrim-direction"
+                    data-testid="inspector-scrim-direction"
+                    value={slide.background.scrimDirection || 'left'}
+                    onChange={(e) =>
+                      onUpdateSlide({
+                        ...slide,
+                        background: {
+                          ...slide.background,
+                          scrimDirection: e.target.value as ScrimDirection,
+                        },
+                      })
+                    }
+                    className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs"
+                  >
+                    <option value="none">None</option>
+                    <option value="full">Solid Wash</option>
+                    <option value="left">Left Fade</option>
+                    <option value="right">Right Fade</option>
+                    <option value="top">Top Fade</option>
+                    <option value="bottom">Bottom Fade</option>
+                    <option value="radial">Radial Vignette</option>
+                    <option value="gradient">Dual-Tone Gradient</option>
+                  </select>
+                </div>
+
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                    <label htmlFor="scrim-opacity">Overlay Opacity</label>
+                    <span className="tabular-nums">
+                      {Math.round((slide.background.scrimOpacity ?? 0) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    id="scrim-opacity"
+                    data-testid="inspector-scrim-opacity"
+                    type="range"
+                    aria-label="Scrim overlay opacity"
+                    min={0}
+                    max={0.95}
+                    step={0.05}
+                    value={slide.background.scrimOpacity ?? 0}
+                    onChange={(e) =>
+                      onUpdateSlide({
+                        ...slide,
+                        background: { ...slide.background, scrimOpacity: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full accent-blue-600"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label htmlFor="scrim-color" className="mb-1 block text-[11px] text-slate-500">
+                      Overlay Color
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="scrim-color"
+                        type="color"
+                        value={slide.background.scrimColor || '#0f172a'}
+                        onChange={(e) =>
+                          onUpdateSlide({
+                            ...slide,
+                            background: { ...slide.background, scrimColor: e.target.value },
+                          })
+                        }
+                        className="h-7 w-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                      />
+                      <input
+                        type="text"
+                        aria-label="Scrim primary hex color"
+                        value={slide.background.scrimColor || '#0f172a'}
+                        onChange={(e) =>
+                          onUpdateSlide({
+                            ...slide,
+                            background: { ...slide.background, scrimColor: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {slide.background.scrimDirection === 'gradient' && (
+                    <div>
+                      <label htmlFor="scrim-color-end" className="mb-1 block text-[11px] text-slate-500">
+                        Second Color
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          id="scrim-color-end"
+                          type="color"
+                          value={slide.background.scrimColorEnd || '#1e3a8a'}
+                          onChange={(e) =>
+                            onUpdateSlide({
+                              ...slide,
+                              background: { ...slide.background, scrimColorEnd: e.target.value },
+                            })
+                          }
+                          className="h-7 w-8 cursor-pointer rounded border border-slate-200 p-0.5"
+                        />
+                        <input
+                          type="text"
+                          aria-label="Scrim second hex color"
+                          value={slide.background.scrimColorEnd || '#1e3a8a'}
+                          onChange={(e) =>
+                            onUpdateSlide({
+                              ...slide,
+                              background: { ...slide.background, scrimColorEnd: e.target.value },
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1435,6 +1901,28 @@ export function InspectorPanel({
                   <option value="parallax-slide">Parallax Slide</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+                <label htmlFor="slider-transition-duration">Transition Duration</label>
+                <span className="tabular-nums">{project.transitionDurationMs ?? 600}ms</span>
+              </div>
+              <input
+                id="slider-transition-duration"
+                type="range"
+                min={250}
+                max={1500}
+                step={50}
+                value={project.transitionDurationMs ?? 600}
+                onChange={(e) =>
+                  onUpdateProject({
+                    ...project,
+                    transitionDurationMs: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-blue-600"
+              />
             </div>
 
             {/* Full-Width & Boxed Website Content Width */}

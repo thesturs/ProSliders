@@ -108,17 +108,26 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                   <li>
                     Use the pinned <strong>Static Overlay</strong> card at the top of the Slides
                     strip to place logos, navigation headers, or CTA buttons that stay fixed while
-                    background slides transition underneath. Empty overlay space passes clicks
-                    through automatically, and you can toggle live preview visibility while editing
-                    regular slides.
+                    background slides transition underneath—complete with optional{' '}
+                    <strong>Overlay Backdrop Tint</strong> color, opacity, and blur. Empty overlay
+                    space passes clicks through automatically, and you can toggle live preview
+                    visibility while editing regular slides.
+                  </li>
+                  <li>
+                    Fine-tune slide readability under the <strong>Slide</strong> tab with image or
+                    video backgrounds, <strong>Base Color</strong>, <strong>Blend Mode</strong>,{' '}
+                    <strong>Media Opacity</strong>, <strong>Background Blur</strong>, and{' '}
+                    <strong>Scrim &amp; Vignette Overlay</strong> (Solid, Directional, Radial
+                    Vignette, or Dual-Tone Gradient with custom color and opacity). Under the{' '}
+                    <strong>Layer</strong> tab, adjust <strong>Layer Opacity</strong> and{' '}
+                    <strong>Drop Shadow / Glow</strong> presets with custom color and strength.
                   </li>
                   <li>
                     Configure Ken Burns motion, Parallax depth, Particles, and Top/Bottom Shape
-                    Dividers under the <strong>Slide</strong> tab, or switch to{' '}
-                    <strong>Full Width</strong> under the <strong>Slider</strong> tab so backgrounds
-                    stretch edge-to-edge while text, buttons, and Static Overlay stay centered
-                    within your website&apos;s theme width or a custom max width (complete with
-                    canvas safe-area guide lines).
+                    Dividers under the <strong>Slide</strong> tab, or set slide transitions
+                    (<strong>Slide</strong>, <strong>Fade</strong>, <strong>Zoom</strong>,{' '}
+                    <strong>Parallax Slide</strong> with 250–1500ms duration) and{' '}
+                    <strong>Full Width</strong> boxed layouts under the <strong>Slider</strong> tab.
                   </li>
                   <li>
                     Verify playback across breakpoints in <strong>Live Preview</strong>, then export
@@ -212,19 +221,22 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                     (Administrators only) to confirm <strong>v{WP_PLUGIN_VERSION}</strong> is
                     active. The built-in WordPress Admin Builder mirrors ProSliders Studio&apos;s
                     3-pane layout, segmented device switcher, 4-mode layer width controls,
-                    responsive typography overrides, Undo/Redo, and dark responsive Live Preview.
-                    Use <strong>Sync Studio Bundle</strong> anytime to manually{' '}
+                    responsive typography overrides, scrim &amp; vignette overlays, media
+                    opacity/blur/blend modes, layer opacity/shadow/glow, Undo/Redo, and dark
+                    responsive Live Preview with full slide transitions, layer animations, and Ken
+                    Burns motion. Use <strong>Sync Studio Bundle</strong> anytime to manually{' '}
                     <em>Merge Updates</em> or <em>Replace All</em> from the uploaded ZIP, click{' '}
                     <strong>Open Builder</strong> to edit or pick WordPress Media Library images,
                     and click <strong>Save Slider</strong>.
                   </li>
                   <li>
                     Insert the <strong>ProSliders</strong> Gutenberg block in any post or page to
-                    see an interactive container-aware live preview with matching layer width modes
-                    and responsive font scaling, the open-by-default{' '}
-                    <strong>Layout &amp; Content Width</strong> panel (including theme-independent{' '}
-                    <strong>Block Layout Mode</strong> for Full Width or Boxed layouts), responsive
-                    height overrides, and an <strong>Edit Slider</strong> toolbar shortcut—or paste{' '}
+                    see an interactive container-aware live preview with matching scrims, overlays,
+                    layer shadow/glow effects, layer width modes, and responsive font scaling, the
+                    open-by-default <strong>Layout &amp; Content Width</strong> panel (including
+                    theme-independent <strong>Block Layout Mode</strong> for Full Width or Boxed
+                    layouts), responsive height overrides, and an <strong>Edit Slider</strong>{' '}
+                    toolbar shortcut—or paste{' '}
                     <code className="font-mono text-xs">[prosliders alias="..."]</code> into
                     Elementor, Divi, Bricks, or classic pages.
                   </li>

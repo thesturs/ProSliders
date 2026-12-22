@@ -1119,6 +1119,36 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 .ps-anim-blurIn { animation-name: psAdminBlurIn; animation-fill-mode: both; }
 .ps-anim-rotateIn { animation-name: psAdminRotateIn; animation-fill-mode: both; }
 .ps-anim-revealClip { animation-name: psAdminReveal; animation-fill-mode: both; }
+.ps-canvas-media-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ps-canvas-media-inner {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.ps-canvas-media-el {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+.ps-overlay-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+.ps-preview-frame-slot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
 
 @keyframes psAdminFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes psAdminSlideUp { from { opacity: 0; transform: translate3d(0, 26px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
@@ -1126,9 +1156,35 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 @keyframes psAdminSlideLeft { from { opacity: 0; transform: translate3d(28px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes psAdminSlideRight { from { opacity: 0; transform: translate3d(-28px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
 @keyframes psAdminZoomIn { from { opacity: 0; transform: scale3d(0.88, 0.88, 1); } to { opacity: 1; transform: scale3d(1, 1, 1); } }
-@keyframes psAdminBlurIn { from { opacity: 0; filter: blur(8px); } to { opacity: 1; filter: blur(0); } }
-@keyframes psAdminRotateIn { from { opacity: 0; transform: rotate(-6deg) scale(0.94); } to { opacity: 1; transform: rotate(0) scale(1); } }
+@keyframes psAdminBlurIn { from { opacity: 0; filter: blur(8px); transform: scale3d(1.03, 1.03, 1); } to { opacity: 1; filter: blur(0); transform: scale3d(1, 1, 1); } }
+@keyframes psAdminRotateIn { from { opacity: 0; transform: perspective(600px) rotateX(16deg) translate3d(0, 18px, 0); } to { opacity: 1; transform: perspective(600px) rotateX(0deg) translate3d(0, 0, 0); } }
 @keyframes psAdminReveal { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes psAdminLoopFloat { 0%, 100% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(0, -8px, 0); } }
+@keyframes psAdminLoopPulse { 0%, 100% { transform: scale3d(1, 1, 1); } 50% { transform: scale3d(1.035, 1.035, 1); } }
+@keyframes psAdminKbIn { from { transform: scale3d(1, 1, 1); } to { transform: scale3d(1.12, 1.12, 1); } }
+@keyframes psAdminKbOut { from { transform: scale3d(1.12, 1.12, 1); } to { transform: scale3d(1, 1, 1); } }
+@keyframes psAdminKbPanLeft { from { transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0); } to { transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0); } }
+@keyframes psAdminKbPanRight { from { transform: scale3d(1.12, 1.12, 1) translate3d(-3%, 0, 0); } to { transform: scale3d(1.12, 1.12, 1) translate3d(3%, 0, 0); } }
+@keyframes psAdminTransSlideInNext { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes psAdminTransSlideOutNext { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-100%, 0, 0); } }
+@keyframes psAdminTransSlideInPrev { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes psAdminTransSlideOutPrev { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
+@keyframes psAdminTransFadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes psAdminTransFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes psAdminTransZoomIn { from { opacity: 0; transform: scale3d(1.09, 1.09, 1); } to { opacity: 1; transform: scale3d(1, 1, 1); } }
+@keyframes psAdminTransZoomOut { from { opacity: 1; transform: scale3d(1, 1, 1); } to { opacity: 0; transform: scale3d(0.94, 0.94, 1); } }
+@keyframes psAdminTransParallaxInNext { from { transform: translate3d(100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
+@keyframes psAdminTransParallaxOutNext { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(-28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
+@keyframes psAdminTransParallaxInPrev { from { transform: translate3d(-100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
+@keyframes psAdminTransParallaxOutPrev { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ps-preview-stage *, .ps-canvas-frame * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 `;
 }
 
@@ -1169,6 +1225,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     previewProject: null,
     previewDevice: 'desktop',
     previewSlideIdx: 0,
+    previewPrevSlideIdx: null,
+    previewTransDir: 'next',
+    previewTransTimer: null,
     previewTimer: null,
     importModalOpen: false,
     importBusy: false,
@@ -2010,11 +2069,151 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       });
   }
 
+  function parseHexRgb(hex, fallback) {
+    var fb = fallback || { r: 15, g: 23, b: 42 };
+    if (!hex || typeof hex !== 'string') return fb;
+    var c = hex.trim().replace(/^#/, '');
+    if (/^[0-9a-f]{3}$/i.test(c)) {
+      c = c.charAt(0) + c.charAt(0) + c.charAt(1) + c.charAt(1) + c.charAt(2) + c.charAt(2);
+    }
+    if (!/^[0-9a-f]{6}$/i.test(c)) return fb;
+    var n = parseInt(c, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function hexToRgba(hex, alpha, fallbackHex) {
+    var rgb = parseHexRgb(hex, parseHexRgb(fallbackHex || '#0f172a'));
+    var a = Math.max(0, Math.min(1, Math.round(Number(alpha) * 1000) / 1000));
+    return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+  }
+
+  function getScrimCss(bg) {
+    if (!bg) return 'none';
+    var op = clamp(bg.scrimOpacity !== undefined ? bg.scrimOpacity : 0, 0, 0.95);
+    var dir = bg.scrimDirection || 'full';
+    if (dir === 'none' || op <= 0) return 'none';
+    var c1 = bg.scrimColor || '#0f172a';
+    var c2 = bg.scrimColorEnd || '#1e3a8a';
+    var mid = op * 0.55;
+    var soft = op * 0.08;
+    if (dir === 'left') {
+      return 'linear-gradient(90deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)';
+    }
+    if (dir === 'right') {
+      return 'linear-gradient(270deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 52%, ' + hexToRgba(c1, soft) + ' 100%)';
+    }
+    if (dir === 'top') {
+      return 'linear-gradient(180deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)';
+    }
+    if (dir === 'bottom') {
+      return 'linear-gradient(0deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c1, mid) + ' 48%, ' + hexToRgba(c1, soft * 0.7) + ' 100%)';
+    }
+    if (dir === 'radial') {
+      return 'radial-gradient(ellipse at center, ' + hexToRgba(c1, op * 0.12) + ' 0%, ' + hexToRgba(c1, mid) + ' 58%, ' + hexToRgba(c1, op) + ' 100%)';
+    }
+    if (dir === 'gradient') {
+      return 'linear-gradient(135deg, ' + hexToRgba(c1, op) + ' 0%, ' + hexToRgba(c2, op * 0.72) + ' 100%)';
+    }
+    return hexToRgba(c1, op);
+  }
+
+  function getOverlayBackdropCss(overlay) {
+    if (!overlay) return null;
+    var op = clamp(overlay.backdropOpacity !== undefined ? overlay.backdropOpacity : 0, 0, 0.85);
+    var blur = clamp(overlay.backdropBlurPx !== undefined ? overlay.backdropBlurPx : 0, 0, 16);
+    if (op <= 0 && blur <= 0) return null;
+    var st = {};
+    if (op > 0) st.backgroundColor = hexToRgba(overlay.backdropColor || '#0f172a', op);
+    if (blur > 0) {
+      st.backdropFilter = 'blur(' + blur + 'px)';
+      st.webkitBackdropFilter = 'blur(' + blur + 'px)';
+    }
+    return st;
+  }
+
+  function getLayerShadowCss(layer) {
+    var st = (layer && layer.style) || {};
+    var preset = st.shadow || 'none';
+    if (preset === 'none') return {};
+    var isGlow = preset === 'glow-soft' || preset === 'glow-strong';
+    var color = st.shadowColor || (isGlow ? '#3b82f6' : '#000000');
+    var strengthRaw = Number.isFinite(Number(st.shadowStrength)) ? Number(st.shadowStrength) : 60;
+    var s = clamp(strengthRaw / 100, 0.05, 1);
+    var bgVal = String(st.backgroundColor || '').trim().toLowerCase();
+    var hasBg = bgVal !== '' && bgVal !== 'transparent' && bgVal !== 'rgba(0,0,0,0)' && bgVal !== 'rgba(0, 0, 0, 0)';
+    var isTextOnly = (layer.type === 'heading' || layer.type === 'text' || layer.type === 'counter') && !hasBg;
+    if (preset === 'soft') {
+      return isTextOnly
+        ? { textShadow: '0 2px ' + Math.round(8 + 6 * s) + 'px ' + hexToRgba(color, 0.35 + 0.35 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(4 + 4 * s) + 'px ' + Math.round(12 + 10 * s) + 'px -2px ' + hexToRgba(color, 0.18 + 0.25 * s, '#000000') };
+    }
+    if (preset === 'elevated') {
+      return isTextOnly
+        ? { textShadow: '0 3px ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#000000') + ', 0 8px ' + Math.round(20 + 16 * s) + 'px ' + hexToRgba(color, 0.25 + 0.3 * s, '#000000') }
+        : { boxShadow: '0 ' + Math.round(10 + 10 * s) + 'px ' + Math.round(24 + 20 * s) + 'px -6px ' + hexToRgba(color, 0.28 + 0.36 * s, '#000000') + ', 0 4px 10px -2px ' + hexToRgba(color, 0.14 + 0.18 * s, '#000000') };
+    }
+    if (preset === 'glow-soft') {
+      return isTextOnly
+        ? { textShadow: '0 0 ' + Math.round(8 + 10 * s) + 'px ' + hexToRgba(color, 0.45 + 0.4 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 16 * s) + 'px ' + hexToRgba(color, 0.2 + 0.3 * s, '#3b82f6') }
+        : { boxShadow: '0 0 ' + Math.round(12 + 14 * s) + 'px ' + hexToRgba(color, 0.3 + 0.38 * s, '#3b82f6') + ', 0 0 ' + Math.round(24 + 18 * s) + 'px -2px ' + hexToRgba(color, 0.16 + 0.24 * s, '#3b82f6') };
+    }
+    return isTextOnly
+      ? { textShadow: '0 0 ' + Math.round(6 + 6 * s) + 'px ' + hexToRgba(color, 0.7 + 0.28 * s, '#3b82f6') + ', 0 0 ' + Math.round(18 + 18 * s) + 'px ' + hexToRgba(color, 0.5 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(32 + 24 * s) + 'px ' + hexToRgba(color, 0.28 + 0.3 * s, '#3b82f6') }
+      : { boxShadow: '0 0 ' + Math.round(10 + 10 * s) + 'px ' + hexToRgba(color, 0.55 + 0.35 * s, '#3b82f6') + ', 0 0 ' + Math.round(26 + 24 * s) + 'px ' + Math.round(1 + 3 * s) + 'px ' + hexToRgba(color, 0.32 + 0.35 * s, '#3b82f6') };
+  }
+
+  function getKenBurnsAnimCss(bg) {
+    if (!bg || !bg.kenBurns || bg.kenBurns === 'none') return '';
+    var dur = Math.max(5, Number(bg.kenBurnsDurationSec) || 12) + 's';
+    var map = { zoomIn: 'psAdminKbIn', zoomOut: 'psAdminKbOut', panLeft: 'psAdminKbPanLeft', panRight: 'psAdminKbPanRight' };
+    var name = map[bg.kenBurns];
+    if (!name) return '';
+    var timing = (bg.kenBurns === 'panLeft' || bg.kenBurns === 'panRight') ? 'ease-in-out' : 'ease-out';
+    return name + ' ' + dur + ' ' + timing + ' forwards';
+  }
+
+  function getSlideTransitionAnimCss(transition, role, dir, durationMs) {
+    var dur = clamp(durationMs || 600, 250, 1500) + 'ms';
+    var easing = transition === 'fade' ? 'ease-in-out' : 'cubic-bezier(0.22, 1, 0.36, 1)';
+    if (transition === 'fade') return (role === 'in' ? 'psAdminTransFadeIn' : 'psAdminTransFadeOut') + ' ' + dur + ' ' + easing + ' both';
+    if (transition === 'zoom') return (role === 'in' ? 'psAdminTransZoomIn' : 'psAdminTransZoomOut') + ' ' + dur + ' ' + easing + ' both';
+    if (transition === 'parallax-slide') {
+      var pName = role === 'in'
+        ? (dir === 'prev' ? 'psAdminTransParallaxInPrev' : 'psAdminTransParallaxInNext')
+        : (dir === 'prev' ? 'psAdminTransParallaxOutPrev' : 'psAdminTransParallaxOutNext');
+      return pName + ' ' + dur + ' ' + easing + ' both';
+    }
+    var sName = role === 'in'
+      ? (dir === 'prev' ? 'psAdminTransSlideInPrev' : 'psAdminTransSlideInNext')
+      : (dir === 'prev' ? 'psAdminTransSlideOutPrev' : 'psAdminTransSlideOutNext');
+    return sName + ' ' + dur + ' ' + easing + ' both';
+  }
+
+  function getLayerAnimCss(layer, playAnimations) {
+    if (!playAnimations || !layer || !layer.animation) return '';
+    var parts = [];
+    var inMap = { fade: 'psAdminFade', slideUp: 'psAdminSlideUp', slideDown: 'psAdminSlideDown', slideLeft: 'psAdminSlideLeft', slideRight: 'psAdminSlideRight', zoomIn: 'psAdminZoomIn', revealClip: 'psAdminReveal', blurIn: 'psAdminBlurIn', rotateIn: 'psAdminRotateIn' };
+    var inName = inMap[layer.animation.inEffect];
+    var dur = clamp(layer.animation.durationMs || 650, 100, 5000);
+    var delay = clamp(layer.animation.delayMs || 0, 0, 10000);
+    var easing = layer.animation.easing || 'cubic-bezier(0.16, 1, 0.3, 1)';
+    if (inName) {
+      parts.push(inName + ' ' + dur + 'ms ' + easing + ' ' + delay + 'ms both');
+    }
+    if (layer.animation.loopEffect === 'float' || layer.animation.loopEffect === 'pulse') {
+      var loopName = layer.animation.loopEffect === 'float' ? 'psAdminLoopFloat' : 'psAdminLoopPulse';
+      var loopDur = clamp(layer.animation.loopDurationMs || 3200, 800, 12000);
+      parts.push(loopName + ' ' + loopDur + 'ms ease-in-out ' + (delay + dur) + 'ms infinite');
+    }
+    return parts.join(', ');
+  }
+
   function applySlideBackgroundStyle(node, bg) {
     if (!bg) {
       node.style.background = '#0f172a';
       return;
     }
+    node.style.backgroundColor = bg.color || '#0f172a';
     var safeImg = bg.type === 'image' ? sanitizeSafeUrl(bg.imageUrl || '', true) : '';
     if (safeImg) {
       node.style.backgroundImage = 'url("' + safeImg + '")';
@@ -2023,8 +2222,62 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     } else if (bg.type === 'color') {
       node.style.background = bg.color || '#0f172a';
     } else {
-      node.style.background = bg.gradient || '#0f172a';
+      node.style.background = bg.gradient || bg.color || '#0f172a';
     }
+  }
+
+  function buildSlideBackdropNode(bg, alt, enableKenBurns, isDimmed) {
+    var wrap = el('div', {
+      className: 'ps-canvas-bg ps-canvas-media-wrap' + (isDimmed ? ' is-dimmed' : ''),
+      style: { backgroundColor: (bg && bg.color) || '#0f172a' },
+    });
+    if (!bg) return wrap;
+    var inner = el('div', { className: 'ps-canvas-media-inner' });
+    if (enableKenBurns) {
+      var kbCss = getKenBurnsAnimCss(bg);
+      if (kbCss) inner.style.animation = kbCss;
+    }
+    var mediaOp = bg.mediaOpacity !== undefined ? clamp(bg.mediaOpacity, 0, 1) : 1;
+    var blurPx = bg.blurPx !== undefined ? clamp(bg.blurPx, 0, 24) : 0;
+    var blend = bg.blendMode || 'normal';
+    var mediaStyle = {
+      opacity: String(mediaOp),
+      filter: blurPx > 0 ? 'blur(' + blurPx + 'px)' : 'none',
+      transform: blurPx > 0 ? 'scale(1.06)' : 'none',
+      mixBlendMode: blend !== 'normal' ? blend : 'normal',
+      objectPosition: (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%',
+    };
+    var safeImg = sanitizeSafeUrl(bg.imageUrl || '', true);
+    var safeVid = bg.type === 'video' ? sanitizeSafeUrl(bg.videoUrl || '', false) : '';
+    if (bg.type === 'video' && safeVid) {
+      var vid = document.createElement('video');
+      vid.className = 'ps-canvas-media-el';
+      vid.src = safeVid;
+      vid.autoplay = true;
+      vid.muted = true;
+      vid.loop = true;
+      vid.playsInline = true;
+      if (safeImg) vid.poster = safeImg;
+      Object.assign(vid.style, mediaStyle);
+      inner.appendChild(vid);
+    } else if ((bg.type === 'image' || bg.type === 'video') && safeImg) {
+      var img = el('img', { src: safeImg, alt: bg.imageAlt || alt || 'Slide background', className: 'ps-canvas-media-el', style: mediaStyle });
+      inner.appendChild(img);
+    } else if (bg.type === 'gradient') {
+      inner.appendChild(el('div', {
+        style: {
+          width: '100%',
+          height: '100%',
+          backgroundImage: bg.gradient || 'none',
+          opacity: mediaStyle.opacity,
+          filter: mediaStyle.filter,
+          transform: mediaStyle.transform,
+          mixBlendMode: mediaStyle.mixBlendMode,
+        },
+      }));
+    }
+    wrap.appendChild(inner);
+    return wrap;
   }
 
   function buildLayerContentNode(layer, box, scaleRatio, isPreview) {
@@ -2041,6 +2294,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       : fam === 'display'
       ? '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
       : 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    var shadowCss = getLayerShadowCss(layer);
 
     var wrap = el('div', {
       style: {
@@ -2064,6 +2318,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         maxWidth: '100%',
         boxSizing: 'border-box',
         overflowWrap: 'break-word',
+        textShadow: shadowCss.textShadow || 'none',
+        boxShadow: shadowCss.boxShadow || 'none',
       },
     });
 
@@ -2111,9 +2367,11 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       wrap.appendChild(el('div', { text: layer.content || 'Metric', style: { fontSize: Math.max(11, Math.round(fontSize * 0.38)) + 'px', opacity: '0.82', marginTop: '4px' } }));
     } else if (layer.type === 'progress') {
       var pct = clamp(layer.numericValue || 70, 0, 100);
+      wrap.style.textShadow = 'none';
+      wrap.style.boxShadow = 'none';
       wrap.appendChild(
         el('div', {
-          style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: Math.max(12, fontSize) + 'px', marginBottom: '5px' },
+          style: { display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: Math.max(12, fontSize) + 'px', marginBottom: '5px', textShadow: shadowCss.textShadow || 'none' },
         }, [
           el('span', { text: layer.content || 'Progress', style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }),
           el('span', { className: 'ps-num', text: pct + '%' }),
@@ -2121,7 +2379,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       );
       wrap.appendChild(
         el('div', {
-          style: { height: '9px', borderRadius: '999px', background: 'rgba(255,255,255,0.22)', overflow: 'hidden' },
+          style: { height: '9px', borderRadius: '999px', background: 'rgba(255,255,255,0.22)', overflow: 'hidden', boxShadow: shadowCss.boxShadow || 'none' },
         }, [
           el('div', { style: { width: pct + '%', height: '100%', background: (layer.style && layer.style.backgroundColor && layer.style.backgroundColor !== 'transparent') ? layer.style.backgroundColor : '#2563eb' } }),
         ])
@@ -2801,20 +3059,36 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     });
 
     var bgRefSlide = isOverlayMode ? project.slides[0] : activeSlide;
-    var bgNode = el('div', { className: 'ps-canvas-bg' + (isOverlayMode ? ' is-dimmed' : '') });
-    if (bgRefSlide && bgRefSlide.background) {
-      applySlideBackgroundStyle(bgNode, bgRefSlide.background);
-    }
+    var bgNode = buildSlideBackdropNode(
+      bgRefSlide && bgRefSlide.background,
+      bgRefSlide && bgRefSlide.title,
+      state.playNonce > 0 && !isOverlayMode,
+      isOverlayMode
+    );
     canvasFrame.appendChild(bgNode);
 
-    if (bgRefSlide && bgRefSlide.background && bgRefSlide.background.scrimOpacity > 0 && !isOverlayMode) {
-      var op = clamp(bgRefSlide.background.scrimOpacity, 0, 0.85);
-      canvasFrame.appendChild(
-        el('div', {
-          className: 'ps-canvas-scrim',
-          style: { background: 'rgba(15, 23, 42, ' + op + ')' },
-        })
-      );
+    if (bgRefSlide && bgRefSlide.background) {
+      var canvasScrimCss = getScrimCss(bgRefSlide.background);
+      if (canvasScrimCss !== 'none') {
+        canvasFrame.appendChild(
+          el('div', {
+            className: 'ps-canvas-scrim',
+            style: { background: canvasScrimCss },
+          })
+        );
+      }
+    }
+
+    if ((isOverlayMode || (overlay && overlay.enabled && overlay.showInEditor)) && overlay) {
+      var canvasOvBackdrop = getOverlayBackdropCss(overlay);
+      if (canvasOvBackdrop) {
+        canvasFrame.appendChild(
+          el('div', {
+            className: 'ps-overlay-backdrop',
+            style: canvasOvBackdrop,
+          })
+        );
+      }
     }
 
     var contentBox = el('div', {
@@ -3645,26 +3919,134 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             ]),
           ]),
 
-          // Layer Animation Section
+          // Opacity, Drop Shadow & Glow Section
           el('div', { className: 'ps-inspector-divider' }, [
-            el('h4', { className: 'ps-section-title', text: 'Layer Animation' }),
+            el('h4', { className: 'ps-section-title', text: 'Opacity, Shadow & Glow' }),
             el('div', { className: 'ps-field' }, [
-              el('label', { className: 'ps-label', text: 'Entrance' }),
+              el('label', { className: 'ps-label', text: 'Layer Opacity (' + Math.round(((selectedLayer.style && selectedLayer.style.opacity !== undefined) ? selectedLayer.style.opacity : 1) * 100) + '%)' }),
+              el('input', {
+                type: 'range',
+                min: '0',
+                max: '1',
+                step: '0.05',
+                value: String((selectedLayer.style && selectedLayer.style.opacity !== undefined) ? selectedLayer.style.opacity : 1),
+                onInput: function (e) {
+                  selectedLayer.style.opacity = clamp(e.target.value, 0, 1);
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Drop Shadow / Glow' }),
               el(
                 'select',
                 {
                   className: 'ps-select',
-                  value: (selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade',
+                  value: (selectedLayer.style && selectedLayer.style.shadow) || 'none',
                   onChange: function (e) {
-                    selectedLayer.animation.inEffect = e.target.value;
+                    var nextPreset = e.target.value;
+                    var isGlow = nextPreset === 'glow-soft' || nextPreset === 'glow-strong';
+                    var curColor = selectedLayer.style.shadowColor;
+                    if (isGlow && (!curColor || curColor.toLowerCase() === '#000000')) {
+                      selectedLayer.style.shadowColor = '#3b82f6';
+                    } else if (!isGlow && !curColor) {
+                      selectedLayer.style.shadowColor = '#000000';
+                    }
+                    selectedLayer.style.shadow = nextPreset;
+                    if (selectedLayer.style.shadowStrength === undefined) {
+                      selectedLayer.style.shadowStrength = 60;
+                    }
                     markDirty();
                     render();
                   },
                 },
-                ['none', 'fade', 'slideUp', 'slideDown', 'slideLeft', 'slideRight', 'zoomIn', 'revealClip', 'blurIn', 'rotateIn'].map(function (eff) {
-                  return el('option', { value: eff, text: eff, selected: ((selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade') === eff });
+                [
+                  ['none', 'None'],
+                  ['soft', 'Soft Shadow'],
+                  ['elevated', 'Elevated Shadow'],
+                  ['glow-soft', 'Soft Glow'],
+                  ['glow-strong', 'Strong Glow'],
+                ].map(function (opt) {
+                  return el('option', { value: opt[0], text: opt[1], selected: ((selectedLayer.style && selectedLayer.style.shadow) || 'none') === opt[0] });
                 })
               ),
+            ]),
+            selectedLayer.style && selectedLayer.style.shadow && selectedLayer.style.shadow !== 'none'
+              ? el('div', { className: 'ps-field-row' }, [
+                  el('div', { className: 'ps-field' }, [
+                    el('label', { className: 'ps-label', text: 'Effect Color' }),
+                    el('input', {
+                      type: 'color',
+                      className: 'ps-input',
+                      style: { padding: '2px' },
+                      value: selectedLayer.style.shadowColor || (selectedLayer.style.shadow.indexOf('glow') === 0 ? '#3b82f6' : '#000000'),
+                      onInput: function (e) {
+                        selectedLayer.style.shadowColor = e.target.value;
+                        markDirty();
+                        render();
+                      },
+                    }),
+                  ]),
+                  el('div', { className: 'ps-field' }, [
+                    el('label', { className: 'ps-label', text: 'Strength (' + (selectedLayer.style.shadowStrength !== undefined ? selectedLayer.style.shadowStrength : 60) + '%)' }),
+                    el('input', {
+                      type: 'range',
+                      min: '10',
+                      max: '100',
+                      step: '5',
+                      value: String(selectedLayer.style.shadowStrength !== undefined ? selectedLayer.style.shadowStrength : 60),
+                      onInput: function (e) {
+                        selectedLayer.style.shadowStrength = clamp(e.target.value, 10, 100);
+                        markDirty();
+                        render();
+                      },
+                    }),
+                  ]),
+                ])
+              : null,
+          ]),
+
+          // Layer Animation Section
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('h4', { className: 'ps-section-title', text: 'Layer Animation' }),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Entrance' }),
+                el(
+                  'select',
+                  {
+                    className: 'ps-select',
+                    value: (selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade',
+                    onChange: function (e) {
+                      selectedLayer.animation.inEffect = e.target.value;
+                      markDirty();
+                      render();
+                    },
+                  },
+                  ['none', 'fade', 'slideUp', 'slideDown', 'slideLeft', 'slideRight', 'zoomIn', 'revealClip', 'blurIn', 'rotateIn'].map(function (eff) {
+                    return el('option', { value: eff, text: eff, selected: ((selectedLayer.animation && selectedLayer.animation.inEffect) || 'fade') === eff });
+                  })
+                ),
+              ]),
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Loop Effect' }),
+                el(
+                  'select',
+                  {
+                    className: 'ps-select',
+                    value: (selectedLayer.animation && selectedLayer.animation.loopEffect) || 'none',
+                    onChange: function (e) {
+                      selectedLayer.animation.loopEffect = e.target.value;
+                      markDirty();
+                      render();
+                    },
+                  },
+                  [['none', 'None'], ['float', 'Gentle Float'], ['pulse', 'Subtle Pulse']].map(function (opt) {
+                    return el('option', { value: opt[0], text: opt[1], selected: ((selectedLayer.animation && selectedLayer.animation.loopEffect) || 'none') === opt[0] });
+                  })
+                ),
+              ]),
             ]),
             el('div', { className: 'ps-field-row' }, [
               el('div', { className: 'ps-field' }, [
@@ -3735,6 +4117,53 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 render();
               },
             }),
+          ]),
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('h4', { className: 'ps-section-title', text: 'Overlay Backdrop Tint' }),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Tint Color' }),
+              el('input', {
+                type: 'color',
+                className: 'ps-input',
+                style: { padding: '2px' },
+                value: overlay.backdropColor || '#0f172a',
+                onInput: function (e) {
+                  overlay.backdropColor = e.target.value;
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Tint Opacity (' + Math.round((overlay.backdropOpacity || 0) * 100) + '%)' }),
+              el('input', {
+                type: 'range',
+                min: '0',
+                max: '0.85',
+                step: '0.05',
+                value: String(overlay.backdropOpacity || 0),
+                onInput: function (e) {
+                  overlay.backdropOpacity = clamp(e.target.value, 0, 0.85);
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Backdrop Blur (' + (overlay.backdropBlurPx || 0) + 'px)' }),
+              el('input', {
+                type: 'range',
+                min: '0',
+                max: '16',
+                step: '1',
+                value: String(overlay.backdropBlurPx || 0),
+                onInput: function (e) {
+                  overlay.backdropBlurPx = clamp(e.target.value, 0, 16);
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
           ])
         );
       } else if (activeSlide) {
@@ -3766,55 +4195,204 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                   render();
                 },
               },
-              ['image', 'gradient', 'color'].map(function (t) {
+              ['image', 'video', 'gradient', 'color'].map(function (t) {
                 return el('option', { value: t, text: t.charAt(0).toUpperCase() + t.slice(1), selected: bg.type === t });
               })
             ),
           ]),
-          el('div', { className: 'ps-field' }, [
-            el('label', { className: 'ps-label', text: 'Background Image URL' }),
-            el('input', {
-              type: 'text',
-              className: 'ps-input',
-              value: bg.imageUrl || '',
-              onInput: function (e) {
-                bg.imageUrl = e.target.value;
-                if (e.target.value) bg.type = 'image';
-                markDirty();
-                render();
-              },
-            }),
-            el('button', {
-              type: 'button',
-              className: 'ps-btn ps-btn-sm ps-btn-primary',
-              text: 'Choose from WordPress Media Library',
-              onClick: function () {
-                openWpMediaLibrary('Select Slide Background Image', function (media) {
-                  if (media.url) {
-                    bg.type = 'image';
-                    bg.imageUrl = media.url;
-                    bg.imageAlt = media.alt || bg.imageAlt || '';
+          bg.type === 'image'
+            ? el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Background Image URL' }),
+                el('input', {
+                  type: 'text',
+                  className: 'ps-input',
+                  value: bg.imageUrl || '',
+                  onInput: function (e) {
+                    bg.imageUrl = e.target.value;
                     markDirty();
                     render();
-                  }
-                });
-              },
-            }),
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  className: 'ps-btn ps-btn-sm ps-btn-primary',
+                  text: 'Choose from WordPress Media Library',
+                  onClick: function () {
+                    openWpMediaLibrary('Select Slide Background Image', function (media) {
+                      if (media.url) {
+                        bg.type = 'image';
+                        bg.imageUrl = media.url;
+                        bg.imageAlt = media.alt || bg.imageAlt || '';
+                        markDirty();
+                        render();
+                      }
+                    });
+                  },
+                }),
+              ])
+            : null,
+          bg.type === 'video'
+            ? el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Background Video URL (MP4 / WebM)' }),
+                el('input', {
+                  type: 'text',
+                  className: 'ps-input',
+                  placeholder: 'https://example.com/hero.mp4',
+                  value: bg.videoUrl || '',
+                  onInput: function (e) {
+                    bg.videoUrl = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                }),
+              ])
+            : null,
+          el('div', { className: 'ps-field-row' }, [
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Base Color' }),
+              el('input', {
+                type: 'color',
+                className: 'ps-input',
+                style: { padding: '2px' },
+                value: (bg.color && bg.color.charAt(0) === '#') ? bg.color : '#0f172a',
+                onInput: function (e) {
+                  bg.color = e.target.value;
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
+            bg.type !== 'color'
+              ? el('div', { className: 'ps-field' }, [
+                  el('label', { className: 'ps-label', text: 'Blend Mode' }),
+                  el(
+                    'select',
+                    {
+                      className: 'ps-select',
+                      value: bg.blendMode || 'normal',
+                      onChange: function (e) {
+                        bg.blendMode = e.target.value;
+                        markDirty();
+                        render();
+                      },
+                    },
+                    ['normal', 'multiply', 'screen', 'overlay', 'soft-light', 'darken', 'lighten'].map(function (bm) {
+                      return el('option', { value: bm, text: bm, selected: (bg.blendMode || 'normal') === bm });
+                    })
+                  ),
+                ])
+              : null,
           ]),
-          el('div', { className: 'ps-field' }, [
-            el('label', { className: 'ps-label', text: 'Dark Scrim Opacity (' + Math.round((bg.scrimOpacity || 0) * 100) + '%)' }),
-            el('input', {
-              type: 'range',
-              min: '0',
-              max: '0.85',
-              step: '0.05',
-              value: String(bg.scrimOpacity || 0),
-              onInput: function (e) {
-                bg.scrimOpacity = clamp(e.target.value, 0, 0.85);
-                markDirty();
-                render();
-              },
-            }),
+          bg.type !== 'color'
+            ? el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Media Opacity (' + Math.round((bg.mediaOpacity !== undefined ? bg.mediaOpacity : 1) * 100) + '%)' }),
+                el('input', {
+                  type: 'range',
+                  min: '0.1',
+                  max: '1',
+                  step: '0.05',
+                  value: String(bg.mediaOpacity !== undefined ? bg.mediaOpacity : 1),
+                  onInput: function (e) {
+                    bg.mediaOpacity = clamp(e.target.value, 0.1, 1);
+                    markDirty();
+                    render();
+                  },
+                }),
+              ])
+            : null,
+          bg.type !== 'color'
+            ? el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Background Blur (' + (bg.blurPx || 0) + 'px)' }),
+                el('input', {
+                  type: 'range',
+                  min: '0',
+                  max: '24',
+                  step: '1',
+                  value: String(bg.blurPx || 0),
+                  onInput: function (e) {
+                    bg.blurPx = clamp(e.target.value, 0, 24);
+                    markDirty();
+                    render();
+                  },
+                }),
+              ])
+            : null,
+          el('div', { className: 'ps-inspector-divider' }, [
+            el('h4', { className: 'ps-section-title', text: 'Scrim & Vignette Overlay' }),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Overlay Style' }),
+              el(
+                'select',
+                {
+                  className: 'ps-select',
+                  value: bg.scrimDirection || 'full',
+                  onChange: function (e) {
+                    bg.scrimDirection = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                },
+                [
+                  ['none', 'None'],
+                  ['full', 'Solid Wash'],
+                  ['left', 'Left Fade'],
+                  ['right', 'Right Fade'],
+                  ['top', 'Top Fade'],
+                  ['bottom', 'Bottom Fade'],
+                  ['radial', 'Radial Vignette'],
+                  ['gradient', 'Dual-Tone Gradient'],
+                ].map(function (opt) {
+                  return el('option', { value: opt[0], text: opt[1], selected: (bg.scrimDirection || 'full') === opt[0] });
+                })
+              ),
+            ]),
+            el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Dark Scrim Opacity (' + Math.round((bg.scrimOpacity || 0) * 100) + '%)' }),
+              el('input', {
+                type: 'range',
+                min: '0',
+                max: '0.95',
+                step: '0.05',
+                value: String(bg.scrimOpacity || 0),
+                onInput: function (e) {
+                  bg.scrimOpacity = clamp(e.target.value, 0, 0.95);
+                  markDirty();
+                  render();
+                },
+              }),
+            ]),
+            el('div', { className: 'ps-field-row' }, [
+              el('div', { className: 'ps-field' }, [
+                el('label', { className: 'ps-label', text: 'Overlay Color' }),
+                el('input', {
+                  type: 'color',
+                  className: 'ps-input',
+                  style: { padding: '2px' },
+                  value: bg.scrimColor || '#0f172a',
+                  onInput: function (e) {
+                    bg.scrimColor = e.target.value;
+                    markDirty();
+                    render();
+                  },
+                }),
+              ]),
+              bg.scrimDirection === 'gradient'
+                ? el('div', { className: 'ps-field' }, [
+                    el('label', { className: 'ps-label', text: 'Second Color' }),
+                    el('input', {
+                      type: 'color',
+                      className: 'ps-input',
+                      style: { padding: '2px' },
+                      value: bg.scrimColorEnd || '#1e3a8a',
+                      onInput: function (e) {
+                        bg.scrimColorEnd = e.target.value;
+                        markDirty();
+                        render();
+                      },
+                    }),
+                  ])
+                : null,
+            ]),
           ]),
           el('div', { className: 'ps-field' }, [
             el('label', { className: 'ps-label', text: 'Ken Burns Motion' }),
@@ -3881,6 +4459,45 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               markDirty();
             },
           }),
+        ]),
+        el('div', { className: 'ps-field-row' }, [
+          el('div', { className: 'ps-field' }, [
+            el('label', { className: 'ps-label', text: 'Slide Transition' }),
+            el(
+              'select',
+              {
+                className: 'ps-select',
+                value: project.transition || 'slide',
+                onChange: function (e) {
+                  project.transition = e.target.value;
+                  markDirty();
+                },
+              },
+              [
+                ['slide', 'Horizontal Slide'],
+                ['fade', 'Crossfade'],
+                ['zoom', 'Cinematic Zoom'],
+                ['parallax-slide', 'Parallax Slide'],
+              ].map(function (opt) {
+                return el('option', { value: opt[0], text: opt[1], selected: (project.transition || 'slide') === opt[0] });
+              })
+            ),
+          ]),
+          el('div', { className: 'ps-field' }, [
+            el('label', { className: 'ps-label', text: 'Duration (' + (project.transitionDurationMs || 600) + 'ms)' }),
+            el('input', {
+              type: 'range',
+              min: '250',
+              max: '1500',
+              step: '50',
+              value: String(project.transitionDurationMs || 600),
+              onInput: function (e) {
+                project.transitionDurationMs = clamp(e.target.value, 250, 1500);
+                markDirty();
+                render();
+              },
+            }),
+          ]),
         ]),
         el('div', { className: 'ps-field' }, [
           el('label', { className: 'ps-label', text: 'Layout Width Mode' }),
@@ -4037,16 +4654,37 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     return [topbar, addLayerBar, workspace];
   }
 
+  function previewGoTo(nextIdx, explicitDir) {
+    if (!state.previewProject || !state.previewProject.slides.length) return;
+    var total = state.previewProject.slides.length;
+    var target = ((nextIdx % total) + total) % total;
+    if (target === state.previewSlideIdx) return;
+    state.previewTransDir = explicitDir || (nextIdx >= state.previewSlideIdx ? 'next' : 'prev');
+    state.previewPrevSlideIdx = state.previewSlideIdx;
+    state.previewSlideIdx = target;
+    if (state.previewTransTimer) {
+      window.clearTimeout(state.previewTransTimer);
+    }
+    var dur = clamp(state.previewProject.transitionDurationMs || 600, 250, 1500);
+    state.previewTransTimer = window.setTimeout(function () {
+      state.previewPrevSlideIdx = null;
+      state.previewTransTimer = null;
+      if (state.previewProject) render();
+    }, dur + 80);
+    render();
+  }
+
   function openPreviewModal(project) {
     closePreviewModal();
     state.previewProject = deepClone(project);
     state.previewDevice = 'desktop';
     state.previewSlideIdx = 0;
+    state.previewPrevSlideIdx = null;
+    state.previewTransDir = 'next';
     if (project.controls && project.controls.autoplay && project.slides.length > 1) {
       state.previewTimer = window.setInterval(function () {
         if (!state.previewProject) return;
-        state.previewSlideIdx = (state.previewSlideIdx + 1) % state.previewProject.slides.length;
-        render();
+        previewGoTo(state.previewSlideIdx + 1, 'next');
       }, project.controls.autoplayIntervalMs || 5000);
     }
     render();
@@ -4057,7 +4695,57 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       window.clearInterval(state.previewTimer);
       state.previewTimer = null;
     }
+    if (state.previewTransTimer) {
+      window.clearTimeout(state.previewTransTimer);
+      state.previewTransTimer = null;
+    }
     state.previewProject = null;
+    state.previewPrevSlideIdx = null;
+  }
+
+  function buildPreviewSlideSlot(slideObj, isFocused, prevScale, isPrevFullDesktop, prevBoxPct) {
+    var slot = el('div', { className: 'ps-preview-frame-slot' });
+    slot.appendChild(buildSlideBackdropNode(slideObj.background, slideObj.title, isFocused, false));
+
+    var scrimCss = getScrimCss(slideObj.background);
+    if (scrimCss !== 'none') {
+      slot.appendChild(
+        el('div', {
+          className: 'ps-canvas-scrim',
+          style: { background: scrimCss },
+        })
+      );
+    }
+
+    var previewContentBox = el('div', {
+      className: 'ps-content-box',
+      style: { maxWidth: isPrevFullDesktop ? prevBoxPct + '%' : '100%' },
+    });
+
+    (slideObj.layers || []).forEach(function (l) {
+      var box = resolveLayerBox(l, state.previewDevice);
+      if (!l.visible || box.hidden) return;
+      var wCss = computeLayerWidthStyle(box, prevScale);
+      var animCss = getLayerAnimCss(l, isFocused);
+      previewContentBox.appendChild(
+        el('div', {
+          className: 'ps-preview-layer',
+          style: {
+            position: 'absolute',
+            left: box.x + '%',
+            top: box.y + '%',
+            width: wCss.width,
+            minWidth: wCss.minWidth,
+            maxWidth: wCss.maxWidth,
+            boxSizing: 'border-box',
+            zIndex: String((l.zIndex || 2) + 5),
+            animation: animCss || 'none',
+          },
+        }, [buildLayerContentNode(l, box, prevScale, true)])
+      );
+    });
+    slot.appendChild(previewContentBox);
+    return slot;
   }
 
   function renderPreviewModal() {
@@ -4072,54 +4760,60 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var prevFullRef = Math.max(1600, prevLayout.contentMaxWidth + 240);
     var prevBoxPct = Math.min(88, Math.max(50, Math.round((prevLayout.contentMaxWidth / prevFullRef) * 1000) / 10));
     var prevScale = state.previewDevice === 'desktop' ? 0.92 : 1;
+    var transType = proj.transition || 'slide';
+    var transDur = clamp(proj.transitionDurationMs || 600, 250, 1500);
 
     var stage = el('div', {
       className: 'ps-preview-stage',
       style: { maxWidth: maxW, height: h + 'px' },
     });
-    var bg = el('div', { className: 'ps-canvas-bg' });
-    applySlideBackgroundStyle(bg, slide.background);
-    stage.appendChild(bg);
 
-    var previewContentBox = el('div', {
-      className: 'ps-content-box',
-      style: { maxWidth: isPrevFullDesktop ? prevBoxPct + '%' : '100%' },
-    });
-
-    (slide.layers || []).forEach(function (l) {
-      var box = resolveLayerBox(l, state.previewDevice);
-      if (!l.visible || box.hidden) return;
-      var wCss = computeLayerWidthStyle(box, prevScale);
-      previewContentBox.appendChild(
-        el('div', {
-          className: 'ps-preview-layer' + (l.animation && l.animation.inEffect !== 'none' ? ' ps-anim-' + l.animation.inEffect : ''),
-          style: {
-            position: 'absolute',
-            left: box.x + '%',
-            top: box.y + '%',
-            width: wCss.width,
-            minWidth: wCss.minWidth,
-            maxWidth: wCss.maxWidth,
-            boxSizing: 'border-box',
-            zIndex: String(l.zIndex || 2),
-            animationDuration: ((l.animation && l.animation.durationMs) || 650) + 'ms',
-            animationDelay: ((l.animation && l.animation.delayMs) || 0) + 'ms',
-          },
-        }, [buildLayerContentNode(l, box, prevScale, true)])
+    if (
+      state.previewPrevSlideIdx !== null &&
+      state.previewPrevSlideIdx !== state.previewSlideIdx &&
+      proj.slides[state.previewPrevSlideIdx]
+    ) {
+      var outSlot = buildPreviewSlideSlot(
+        proj.slides[state.previewPrevSlideIdx],
+        false,
+        prevScale,
+        isPrevFullDesktop,
+        prevBoxPct
       );
-    });
-    stage.appendChild(previewContentBox);
+      outSlot.style.zIndex = '1';
+      outSlot.style.pointerEvents = 'none';
+      outSlot.style.animation = getSlideTransitionAnimCss(transType, 'out', state.previewTransDir, transDur);
+      stage.appendChild(outSlot);
+    }
 
-    if (proj.staticOverlay && proj.staticOverlay.enabled && Array.isArray(proj.staticOverlay.layers) && proj.staticOverlay.layers.length) {
+    var inSlot = buildPreviewSlideSlot(slide, true, prevScale, isPrevFullDesktop, prevBoxPct);
+    inSlot.style.zIndex = '2';
+    if (state.previewPrevSlideIdx !== null && state.previewPrevSlideIdx !== state.previewSlideIdx) {
+      inSlot.style.animation = getSlideTransitionAnimCss(transType, 'in', state.previewTransDir, transDur);
+    }
+    stage.appendChild(inSlot);
+
+    if (
+      proj.staticOverlay &&
+      proj.staticOverlay.enabled &&
+      ((Array.isArray(proj.staticOverlay.layers) && proj.staticOverlay.layers.length) ||
+        (proj.staticOverlay.backdropOpacity || 0) > 0 ||
+        (proj.staticOverlay.backdropBlurPx || 0) > 0)
+    ) {
       var overlayNode = el('div', { className: 'ps-preview-static-overlay' });
+      var ovBackdropCss = getOverlayBackdropCss(proj.staticOverlay);
+      if (ovBackdropCss) {
+        overlayNode.appendChild(el('div', { className: 'ps-overlay-backdrop', style: ovBackdropCss }));
+      }
       var overlayBox = el('div', {
         className: 'ps-content-box',
-        style: { maxWidth: isPrevFullDesktop ? prevBoxPct + '%' : '100%', pointerEvents: 'none' },
+        style: { maxWidth: isPrevFullDesktop ? prevBoxPct + '%' : '100%', pointerEvents: 'none', zIndex: '16' },
       });
-      proj.staticOverlay.layers.forEach(function (ol) {
+      (proj.staticOverlay.layers || []).forEach(function (ol) {
         var obox = resolveLayerBox(ol, state.previewDevice);
         if (!ol.visible || obox.hidden) return;
         var owCss = computeLayerWidthStyle(obox, prevScale);
+        var oAnimCss = getLayerAnimCss(ol, true);
         overlayBox.appendChild(
           el('div', {
             className: 'ps-preview-layer',
@@ -4131,7 +4825,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               minWidth: owCss.minWidth,
               maxWidth: owCss.maxWidth,
               boxSizing: 'border-box',
-              zIndex: String(ol.zIndex || 16),
+              zIndex: String((ol.zIndex || 16) + 2),
+              animation: oAnimCss || 'none',
             },
           }, [buildLayerContentNode(ol, obox, prevScale, true)])
         );
@@ -4145,7 +4840,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         el('div', { className: 'ps-modal-head' }, [
           el('div', {}, [
             el('strong', { style: { fontSize: '14px' }, text: proj.name }),
-            el('div', { style: { fontSize: '11.5px', color: '#94a3b8' }, text: 'Slide ' + (state.previewSlideIdx + 1) + ' of ' + proj.slides.length + ' · ' + state.previewDevice }),
+            el('div', { style: { fontSize: '11.5px', color: '#94a3b8' }, text: 'Slide ' + (state.previewSlideIdx + 1) + ' of ' + proj.slides.length + ' · ' + state.previewDevice + ' · ' + transType + ' transition' }),
           ]),
           el('div', { className: 'ps-segmented', role: 'group', 'aria-label': 'Preview device' }, [
             ['desktop', 'Desktop', 'monitor'],
@@ -4182,8 +4877,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                   style: { background: '#1e293b', borderColor: '#334155', color: '#f8fafc' },
                   text: '‹ Previous',
                   onClick: function () {
-                    state.previewSlideIdx = (state.previewSlideIdx - 1 + proj.slides.length) % proj.slides.length;
-                    render();
+                    previewGoTo(state.previewSlideIdx - 1, 'prev');
                   },
                 }),
                 el('span', {
@@ -4197,8 +4891,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                   style: { background: '#1e293b', borderColor: '#334155', color: '#f8fafc' },
                   text: 'Next ›',
                   onClick: function () {
-                    state.previewSlideIdx = (state.previewSlideIdx + 1) % proj.slides.length;
-                    render();
+                    previewGoTo(state.previewSlideIdx + 1, 'next');
                   },
                 }),
               ])
