@@ -296,9 +296,9 @@ export function EditorWorkspace({
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-64px)] flex-col bg-slate-100">
+    <div className="flex flex-1 min-h-[calc(100vh-64px)] lg:min-h-0 lg:h-full lg:overflow-hidden flex-col bg-slate-100">
       {/* Editor Sub-Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -408,7 +408,7 @@ export function EditorWorkspace({
       </div>
 
       {/* Add Layer Strip */}
-      <div className="flex items-center gap-2 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 py-2">
+      <div className="shrink-0 flex items-center gap-2 overflow-x-auto border-b border-slate-200 bg-slate-50 px-4 py-2">
         <span className="text-xs font-semibold text-slate-500 whitespace-nowrap shrink-0 pr-1">
           {isEditingStaticOverlay ? 'Add Overlay Layer:' : 'Add Layer:'}
         </span>
@@ -430,14 +430,14 @@ export function EditorWorkspace({
       </div>
 
       {/* Main 3-Pane Studio Grid */}
-      <div className="flex flex-1 flex-col lg:flex-row min-h-0">
+      <div className="flex flex-1 flex-col lg:flex-row min-h-0 lg:overflow-hidden">
         {/* Left Sidebar: Pinned Static Overlay, Slides & Layer Tree */}
         <aside
           aria-label="Slides and layer hierarchy"
-          className="flex w-full lg:w-64 shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-slate-200 bg-white"
+          className="flex w-full lg:w-64 lg:h-full lg:min-h-0 lg:overflow-hidden shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-slate-200 bg-white"
         >
           {/* Slides List */}
-          <div className="border-b border-slate-200 p-3">
+          <div className="shrink-0 border-b border-slate-200 p-3">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-xs font-semibold text-slate-800">Slides</h2>
               <button
@@ -648,7 +648,7 @@ export function EditorWorkspace({
           </div>
 
           {/* Layer Tree */}
-          <div className="flex-1 overflow-y-auto p-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-xs font-semibold text-slate-800">
                 {isEditingStaticOverlay ? 'Static Overlay Layers' : 'Layers'}
@@ -731,7 +731,7 @@ export function EditorWorkspace({
         </aside>
 
         {/* Center Canvas + Bottom Timeline */}
-        <div className="flex flex-1 flex-col min-w-0">
+        <div className="flex flex-1 flex-col min-w-0 min-h-0 lg:overflow-hidden">
           <EditorCanvas
             project={project}
             slide={activeSlide}

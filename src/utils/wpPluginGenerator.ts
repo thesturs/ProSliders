@@ -2224,12 +2224,16 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Fixed vertical canvas jumping when clicking layer elements in the WordPress Admin visual editor by locking the 3-pane desktop workspace to a fixed viewport height with independently scrolling sidebars, pinning the Inspector tab bar and Animation Timeline, and preserving panel scroll positions across re-renders.
+* Relaxed outer layout height on tablet and mobile viewports (<=960px) so panels stack naturally without nested scroll traps.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.8.0 =
 * Fixed missing Dark Scrim overlay inside the WordPress Admin Live Preview modal and fixed missing slide-change transitions across both WP Admin Preview and the live WordPress frontend.
 * Added full dual-frame slide transition animations (Slide, Crossfade, Zoom, Parallax Slide with configurable duration 250-1500ms), all 9 layer entrance animations, loop effects (Float, Pulse), and Ken Burns backdrop motion with prefers-reduced-motion support.
 * Added separated Backdrop Media controls (image/video URL, Media Opacity, Background Blur, Blend Mode, Base Color), expanded Scrim & Vignette Overlay controls (Solid, Left, Right, Top, Bottom, Radial Vignette, Dual-Tone Gradient with custom color(s) and 0-95% opacity), and Static Overlay Backdrop Tint & Blur controls.
 * Added per-layer Opacity slider and smart Drop Shadow & Glow presets (None, Soft Shadow, Elevated Shadow, Soft Glow, Strong Glow) with custom color and strength (10-100%) across Studio, WP Admin Builder, Gutenberg Block Preview, and Frontend runtime.
 * Hardened PHP REST sanitization with strict hex color, blend mode, scrim direction, transition, and numeric clamping allowlists.
-* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
 
 = 1.7.0 =
 * Added consistent per-device Layer Width Sizing across ProSliders Studio, WordPress Admin Builder, Gutenberg Block Preview, and Frontend runtime with four modes: Auto, Fixed (px), Percent (%), and Min-Max Range (clamp) plus smart defaults per layer type and edge-safe clamping.

@@ -161,7 +161,11 @@ export default function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+    <div
+      className={`flex min-h-screen flex-col bg-slate-50 text-slate-900 ${
+        route === 'editor' ? 'lg:h-screen lg:overflow-hidden' : ''
+      }`}
+    >
       <TopBar
         activeRoute={route}
         onNavigate={(next) => {
@@ -174,7 +178,13 @@ export default function App() {
         onPrimaryExport={() => setRoute('wp-plugin')}
       />
 
-      <div className="flex-1">
+      <div
+        className={
+          route === 'editor'
+            ? 'flex flex-1 min-h-0 flex-col lg:overflow-hidden'
+            : 'flex-1'
+        }
+      >
         {route === 'projects' && (
           <DashboardView
             projects={projects}

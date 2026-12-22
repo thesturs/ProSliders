@@ -34,7 +34,7 @@ export function TimelinePanel({
   return (
     <section
       aria-label="Layer animation timeline"
-      className="border-t border-slate-200 bg-white"
+      className="shrink-0 border-t border-slate-200 bg-white"
     >
       {/* Timeline Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-slate-100">

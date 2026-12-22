@@ -326,7 +326,7 @@ test('SlideVisualEffects computes scrims, vignettes, gradients, overlay backdrop
   assert.match(getSlideTransitionAnimation('parallax-slide', 'incoming', 'prev', 1000), /ps-trans-parallax-in-prev 1000ms/);
 });
 
-test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.0 plugin with scrims, overlays, shadow/glow, and full animations', async () => {
+test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, overlays, shadow/glow, full animations, and zero-jump workspace', async () => {
   const projects = createInitialProjects();
   const files = generateWordPressPluginFiles(projects, DEFAULT_WP_PLUGIN_CONFIG);
   const paths = files.map((f) => f.path);
@@ -344,7 +344,7 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.0 plugin with scrims, 
 
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.8\.0/);
+  assert.match(mainPhp.content, /Version:\s+1\.8\.1/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
   assert.match(mainPhp.content, /define\(\s*'PROSLIDERS_BUILD_ID',\s*'[a-f0-9]{8}'\s*\)/);
   assert.match(mainPhp.content, /PROSLIDERS_DB_VERSION_KEY/);
@@ -467,12 +467,16 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.0 plugin with scrims, 
   assert.match(adminJs.content, /getSlideTransitionAnimCss/);
   assert.match(adminJs.content, /getKenBurnsAnimCss/);
   assert.match(adminJs.content, /ps-overlay-backdrop/);
+  assert.match(adminJs.content, /savedScrollTops/);
+  assert.match(adminJs.content, /preventScroll:\s*true/);
+  assert.match(adminJs.content, /ps-layers-scroll/);
   assert.match(adminJs.content, /X-WP-Nonce/);
   assert.match(adminJs.content, /params\.get\('edit'\)/);
   assert.doesNotMatch(adminJs.content, /\.innerHTML\s*=/);
 
   const adminCss = files.find((f) => f.path.endsWith('prosliders-admin-editor.css'))!;
   assert.match(adminCss.content, /\.prosliders-admin-app\.is-fullscreen/);
+  assert.match(adminCss.content, /height:\s*clamp\(680px,\s*calc\(100vh - 96px\),\s*980px\)/);
   assert.match(adminCss.content, /\.ps-safe-guides/);
   assert.match(adminCss.content, /\.ps-segmented/);
   assert.match(adminCss.content, /psAdminTransSlideInNext/);

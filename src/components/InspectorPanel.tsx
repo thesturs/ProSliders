@@ -200,13 +200,13 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Properties inspector"
-      className="flex w-full lg:w-[310px] shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-200 bg-white"
+      className="flex w-full lg:w-[310px] lg:h-full lg:min-h-0 lg:overflow-hidden shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-200 bg-white"
     >
       {/* Inspector Tabs */}
       <div
         role="tablist"
         aria-label="Inspector sections"
-        className="grid grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1"
+        className="shrink-0 grid grid-cols-4 border-b border-slate-200 bg-slate-50/70 p-1"
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -231,7 +231,7 @@ export function InspectorPanel({
       </div>
 
       {/* Scrollable Inspector Body */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-5 text-sm">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5 text-sm">
         {activeTab === 'layer' && (
           <>
             {!selectedLayer || !geo ? (

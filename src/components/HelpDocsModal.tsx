@@ -220,11 +220,12 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                     Click <strong>ProSliders</strong> in the WordPress Admin left sidebar
                     (Administrators only) to confirm <strong>v{WP_PLUGIN_VERSION}</strong> is
                     active. The built-in WordPress Admin Builder mirrors ProSliders Studio&apos;s
-                    3-pane layout, segmented device switcher, 4-mode layer width controls,
-                    responsive typography overrides, scrim &amp; vignette overlays, media
-                    opacity/blur/blend modes, layer opacity/shadow/glow, Undo/Redo, and dark
-                    responsive Live Preview with full slide transitions, layer animations, and Ken
-                    Burns motion. Use <strong>Sync Studio Bundle</strong> anytime to manually{' '}
+                    3-pane layout with independent scrolling panels and a pinned Animation Timeline,
+                    segmented device switcher, 4-mode layer width controls, responsive typography
+                    overrides, scrim &amp; vignette overlays, media opacity/blur/blend modes, layer
+                    opacity/shadow/glow, Undo/Redo, and dark responsive Live Preview with full slide
+                    transitions, layer animations, and Ken Burns motion. Use{' '}
+                    <strong>Sync Studio Bundle</strong> anytime to manually{' '}
                     <em>Merge Updates</em> or <em>Replace All</em> from the uploaded ZIP, click{' '}
                     <strong>Open Builder</strong> to edit or pick WordPress Media Library images,
                     and click <strong>Save Slider</strong>.

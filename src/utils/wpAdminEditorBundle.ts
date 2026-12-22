@@ -11,7 +11,8 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   border-radius: 10px;
   margin: 16px 16px 24px 0;
   overflow: hidden;
-  min-height: 760px;
+  height: clamp(680px, calc(100vh - 96px), 980px);
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -271,6 +272,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 .ps-dashboard-body {
   padding: 20px;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -385,6 +387,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   grid-template-columns: 256px minmax(0, 1fr) 310px;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
 }
 
 @media (max-width: 1180px) {
@@ -394,15 +397,27 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 }
 
 @media (max-width: 960px) {
+  .prosliders-admin-app:not(.is-fullscreen) {
+    height: auto;
+    overflow: visible;
+  }
   .ps-workspace {
     grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  .ps-sidebar-left,
+  .ps-sidebar-right,
+  .ps-center-col,
+  .ps-inspector-body {
+    overflow: visible;
   }
 }
 
 .ps-sidebar-left,
 .ps-sidebar-right {
   background: #ffffff;
-  overflow-y: auto;
+  overflow: hidden;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -618,6 +633,8 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: #e2e8f0;
 }
 
@@ -626,13 +643,14 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   padding: 20px;
   overflow: auto;
-  min-height: 440px;
+  min-height: 0;
 }
 
 .ps-stage-banner {
+  flex-shrink: 0;
   width: 100%;
   max-width: 860px;
   display: flex;
@@ -650,6 +668,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 }
 
 .ps-canvas-frame {
+  flex-shrink: 0;
   position: relative;
   width: 100%;
   max-width: 860px;
@@ -818,6 +837,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 /* Timeline */
 .ps-timeline {
+  flex-shrink: 0;
   background: #ffffff;
   border-top: 1px solid #e2e8f0;
   padding: 10px 14px;
@@ -869,6 +889,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 /* Inspector (matches Studio segmented tab bar & density) */
 .ps-tabs {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
@@ -905,6 +926,9 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 }
 
 .ps-inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -2987,7 +3011,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       });
 
     var leftSidebar = el('aside', { className: 'ps-sidebar-left', 'aria-label': 'Slides and layers' }, [
-      el('div', { className: 'ps-panel-section' }, [
+      el('div', { className: 'ps-panel-section', style: { flexShrink: '0' } }, [
         el('div', { className: 'ps-panel-header' }, [
           el('h2', { className: 'ps-panel-title', text: 'Slides' }),
           el('button', {
@@ -3010,7 +3034,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         overlayCard,
         el('div', { className: 'ps-slide-list' }, slideItems),
       ]),
-      el('div', { className: 'ps-panel-section', style: { flex: '1' } }, [
+      el('div', { className: 'ps-panel-section ps-layers-scroll', style: { flex: '1', minHeight: '0', overflowY: 'auto' } }, [
         el('div', { className: 'ps-panel-header' }, [
           el('h2', { className: 'ps-panel-title', text: isOverlayMode ? 'Static Overlay Layers' : 'Layers' }),
           el('span', { className: 'ps-brand-meta ps-num', text: layers.length + ' total' }),
@@ -5052,6 +5076,19 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var selStart = activeFocusKey ? document.activeElement.selectionStart : null;
     var selEnd = activeFocusKey ? document.activeElement.selectionEnd : null;
 
+    var scrollSelectors = [
+      '.ps-slide-list',
+      '.ps-layers-scroll',
+      '.ps-stage-wrap',
+      '.ps-inspector-body',
+      '.ps-timeline-tracks',
+    ];
+    var savedScrollTops = {};
+    for (var si = 0; si < scrollSelectors.length; si++) {
+      var sEl = root.querySelector(scrollSelectors[si]);
+      if (sEl) savedScrollTops[scrollSelectors[si]] = sEl.scrollTop;
+    }
+
     root.classList.toggle('is-fullscreen', state.isFullscreen);
     var nodes = state.view === 'editor' && state.activeProject ? renderEditor() : renderDashboard();
     var previewModal = renderPreviewModal();
@@ -5062,10 +5099,22 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     if (syncModal) nodes.push(syncModal);
     root.replaceChildren.apply(root, nodes);
 
+    for (var ri = 0; ri < scrollSelectors.length; ri++) {
+      var rKey = scrollSelectors[ri];
+      if (typeof savedScrollTops[rKey] === 'number') {
+        var rEl = root.querySelector(rKey);
+        if (rEl) rEl.scrollTop = savedScrollTops[rKey];
+      }
+    }
+
     if (activeFocusKey) {
       var restored = root.querySelector('[data-ps-focus="' + activeFocusKey + '"]');
       if (restored) {
-        restored.focus();
+        try {
+          restored.focus({ preventScroll: true });
+        } catch (e) {
+          restored.focus();
+        }
         if (typeof selStart === 'number' && typeof restored.setSelectionRange === 'function') {
           try {
             restored.setSelectionRange(selStart, selEnd);

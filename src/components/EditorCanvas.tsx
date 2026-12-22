@@ -400,72 +400,73 @@ export function EditorCanvas({
 
   return (
     <div
-      className="relative flex flex-1 flex-col items-center justify-center overflow-auto bg-slate-200/70 p-4 sm:p-6"
+      className="relative flex flex-1 min-h-0 flex-col items-center overflow-auto bg-slate-200/70 p-4 sm:p-6"
       onClick={() => onSelectLayer(null)}
     >
       <div
-        className={`mb-2.5 flex w-full items-center justify-between gap-4 text-xs text-slate-500 ${
+        className={`my-auto flex w-full shrink-0 flex-col items-center ${
           isFullWidthDesktop ? 'max-w-full' : 'max-w-[1160px]'
         }`}
       >
-        <span className="truncate font-medium text-slate-700">
-          {isEditingStaticOverlay ? (
-            <>
-              <span className="font-semibold text-indigo-700">Static Overlay</span>
-              <span className="mx-1.5 text-slate-400">on {slide.title}</span>
-            </>
-          ) : (
-            slide.title
-          )}
-          <span className="mx-2 text-slate-300">/</span>
-          <span className="tabular-nums text-slate-500">
-            {device === 'desktop'
-              ? isFullWidthDesktop
-                ? `Full-Width · ${
-                    layout.contentWidthMode === 'theme'
-                      ? `Theme Width (${layout.contentMaxWidth}px)`
-                      : `${layout.contentMaxWidth}px Box`
-                  } × ${project.height}px`
-                : `${project.width} × ${project.height}px`
-              : device === 'tablet'
-              ? `768 × ${project.tabletHeight}px`
-              : `390 × ${project.mobileHeight}px`}
+        <div className="mb-2.5 flex w-full shrink-0 items-center justify-between gap-4 text-xs text-slate-500">
+          <span className="truncate font-medium text-slate-700">
+            {isEditingStaticOverlay ? (
+              <>
+                <span className="font-semibold text-indigo-700">Static Overlay</span>
+                <span className="mx-1.5 text-slate-400">on {slide.title}</span>
+              </>
+            ) : (
+              slide.title
+            )}
+            <span className="mx-2 text-slate-300">/</span>
+            <span className="tabular-nums text-slate-500">
+              {device === 'desktop'
+                ? isFullWidthDesktop
+                  ? `Full-Width · ${
+                      layout.contentWidthMode === 'theme'
+                        ? `Theme Width (${layout.contentMaxWidth}px)`
+                        : `${layout.contentMaxWidth}px Box`
+                    } × ${project.height}px`
+                  : `${project.width} × ${project.height}px`
+                : device === 'tablet'
+                ? `768 × ${project.tabletHeight}px`
+                : `390 × ${project.mobileHeight}px`}
+            </span>
           </span>
-        </span>
-        <span className="hidden xl:inline shrink-0 whitespace-nowrap text-slate-500">
-          {isEditingStaticOverlay
-            ? 'Pinned over all slides · Empty space clicks through'
-            : showLiveOverlayPreviewOnSlide
-            ? 'Static Overlay preview active · Drag slide layers to position'
-            : 'Drag layers to reposition · Drag right handle to resize · Arrow keys to nudge'}
-        </span>
-      </div>
+          <span className="hidden xl:inline shrink-0 whitespace-nowrap text-slate-500">
+            {isEditingStaticOverlay
+              ? 'Pinned over all slides · Empty space clicks through'
+              : showLiveOverlayPreviewOnSlide
+              ? 'Static Overlay preview active · Drag slide layers to position'
+              : 'Drag layers to reposition · Drag right handle to resize · Arrow keys to nudge'}
+          </span>
+        </div>
 
-      {/* Responsive Stage Frame */}
-      <div
-        ref={stageRef}
-        data-testid="slider-editor-canvas"
-        data-layout-mode={layout.mode}
-        className={`relative overflow-hidden rounded-lg border bg-slate-950 shadow-lg transition-all duration-200 ${
-          isEditingStaticOverlay
-            ? 'border-indigo-400 ring-2 ring-indigo-500/20'
-            : 'border-slate-300'
-        }`}
-        style={{
-          width: stageWidthStyle,
-          maxWidth:
-            device === 'desktop'
-              ? isFullWidthDesktop
-                ? '100%'
-                : '1160px'
-              : stageWidthStyle,
-          height: `${stageHeightPx}px`,
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelectLayer(null);
-        }}
-      >
+        {/* Responsive Stage Frame */}
+        <div
+          ref={stageRef}
+          data-testid="slider-editor-canvas"
+          data-layout-mode={layout.mode}
+          className={`relative shrink-0 overflow-hidden rounded-lg border bg-slate-950 shadow-lg transition-all duration-200 ${
+            isEditingStaticOverlay
+              ? 'border-indigo-400 ring-2 ring-indigo-500/20'
+              : 'border-slate-300'
+          }`}
+          style={{
+            width: stageWidthStyle,
+            maxWidth:
+              device === 'desktop'
+                ? isFullWidthDesktop
+                  ? '100%'
+                  : '1160px'
+                : stageWidthStyle,
+            height: `${stageHeightPx}px`,
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelectLayer(null);
+          }}
+        >
         {/* Background Media Layer (separated from scrim and content layers) */}
         <SlideBackdropMedia
           key={`bg-${slide.id}-${playKey}`}
@@ -582,6 +583,7 @@ export function EditorCanvas({
               )
             : null}
         </div>
+      </div>
       </div>
     </div>
   );
