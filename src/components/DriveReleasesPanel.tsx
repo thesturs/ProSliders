@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
   Check,
   CheckCircle2,
   CloudUpload,
@@ -14,7 +15,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import type { SliderProject } from '../types/slider';
+import { WP_PLUGIN_VERSION, type SliderProject } from '../types/slider';
 import {
   clearCachedAccessToken,
   googleSignIn,
@@ -23,6 +24,7 @@ import {
   type GoogleAuthUser,
 } from '../utils/googleAuth';
 import {
+  ARCHIVED_SUBFOLDER_NAME,
   buildDriveFolderUrl,
   buildDriveManifestDownloadUrl,
   createDriveReleaseFolder,
@@ -32,6 +34,7 @@ import {
   openGoogleDriveFolderPicker,
   publishPluginReleaseToDrive,
   sanitizePluginSlug,
+  selectOlderVersionedZipFiles,
   validateSemanticVersion,
   type DriveFolderInspection,
   type DriveUpdaterSettings,
@@ -59,6 +62,7 @@ const PUBLISH_STEPS: Array<{ id: PublishStepId; label: string }> = [
   { id: 'compile-and-hash', label: 'Compile & SHA-256' },
   { id: 'upload-zip', label: 'Upload ZIP' },
   { id: 'publish-manifest', label: 'Publish feed' },
+  { id: 'archive-old', label: 'Archive old' },
 ];
 
 export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
@@ -100,6 +104,16 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
   const previewBuildId = useMemo(
     () => computePluginBuildId(JSON.stringify(projects, null, 2), config.version),
     [projects, config.version]
+  );
+
+  const olderRootVersionedZips = useMemo(
+    () =>
+      selectOlderVersionedZipFiles(
+        folderInspection?.versionedZipFiles || [],
+        slug,
+        config.version
+      ),
+    [folderInspection, slug, config.version]
   );
 
   useEffect(() => {
@@ -334,7 +348,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
         folderId: driveSettings.driveFolderId,
         slug,
         pluginName: config.pluginName || 'ProSliders',
-        version: config.version.trim() || '1.9.4',
+        version: config.version.trim() || WP_PLUGIN_VERSION,
         testedUpTo: config.testedUpTo,
         requiresPhp: config.requiresPhp,
         bundledSlidersCount: projects.length,
@@ -404,6 +418,8 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
         existingLatestZipFileId:
           folderInspection?.latestZipFile?.id || driveSettings.latestZipFileId || undefined,
         existingVersionedZipFileId: existingVersioned?.id,
+        existingArchivedFolderId: folderInspection?.archivedFolder?.id,
+        olderVersionedZipFiles: folderInspection ? olderRootVersionedZips : undefined,
         compilePluginZip: async (manifestUrl: string) => {
           const buildConfig: WordPressPluginConfig = {
             ...config,
@@ -444,8 +460,17 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
       }));
 
       await refreshFolderInspection(token, driveSettings.driveFolderId);
+      if (result.archiveWarnings.length > 0) {
+        setDriveError(result.archiveWarnings.join(' '));
+      }
+      const archivedSuffix =
+        result.archivedFilesMoved.length > 0
+          ? ` Moved ${result.archivedFilesMoved.length} older version${
+              result.archivedFilesMoved.length === 1 ? '' : 's'
+            } to ${ARCHIVED_SUBFOLDER_NAME}/.`
+          : '';
       onNotify(
-        `Published ${config.pluginName || 'ProSliders'} v${config.version.trim()} to Google Drive (${formatByteSize(result.zipSizeBytes)}).`
+        `Published ${config.pluginName || 'ProSliders'} v${config.version.trim()} to Google Drive (${formatByteSize(result.zipSizeBytes)}).${archivedSuffix}`
       );
     } catch (err) {
       if (err instanceof DriveAuthExpiredError) {
@@ -484,7 +509,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
 
   const existingManifestId = folderInspection?.manifestFile?.id || driveSettings.manifestFileId;
   const existingLatestZipId = folderInspection?.latestZipFile?.id || driveSettings.latestZipFileId;
-  const versionedZipFilename = `${slug}-v${config.version.trim() || '1.9.4'}.zip`;
+  const versionedZipFilename = `${slug}-v${config.version.trim() || WP_PLUGIN_VERSION}.zip`;
   const existingVersionedZip = folderInspection?.versionedZipFiles.find(
     (f) => f.name === versionedZipFilename
   );
@@ -803,13 +828,106 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                           </div>
                         </div>
                         <div className="rounded-lg border border-slate-200 px-3 py-2.5">
-                          <div className="text-[11px] text-slate-500">Versioned Archives</div>
+                          <div className="text-[11px] text-slate-500">Archived Releases</div>
                           <div className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
                             {folderInspection
-                              ? `${folderInspection.versionedZipFiles.length} saved`
+                              ? `${folderInspection.archivedZipFiles.length} in ${ARCHIVED_SUBFOLDER_NAME}`
                               : 'Ready'}
                           </div>
                         </div>
+                      </div>
+                    )}
+
+                    {!isInspectingFolder && folderInspection && (
+                      <div className="space-y-2.5 border-t border-slate-200 pt-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <Archive className="h-3.5 w-3.5 text-slate-500" />
+                            <span className="font-semibold text-slate-900">Archived Releases</span>
+                            <span className="font-mono text-[11px] tabular-nums text-slate-500">
+                              · {folderInspection.archivedZipFiles.length}{' '}
+                              {folderInspection.archivedZipFiles.length === 1 ? 'file' : 'files'}
+                            </span>
+                          </div>
+                          {folderInspection.archivedFolder && (
+                            <a
+                              href={
+                                folderInspection.archivedFolder.webViewLink ||
+                                buildDriveFolderUrl(folderInspection.archivedFolder.id)
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <span>Open {ARCHIVED_SUBFOLDER_NAME}</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+
+                        {folderInspection.archivedZipFiles.length > 0 ? (
+                          <ul
+                            aria-label="Archived plugin releases in Google Drive"
+                            className="max-h-48 divide-y divide-slate-200/75 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70"
+                          >
+                            {folderInspection.archivedZipFiles.map((file) => {
+                              const parsedSize = file.size ? Number(file.size) : NaN;
+                              const formattedSize =
+                                Number.isFinite(parsedSize) && parsedSize > 0
+                                  ? formatByteSize(parsedSize)
+                                  : null;
+                              const formattedDate = file.modifiedTime
+                                ? new Date(file.modifiedTime).toLocaleDateString()
+                                : null;
+                              const fileUrl =
+                                file.webViewLink ||
+                                (folderInspection.archivedFolder
+                                  ? buildDriveFolderUrl(folderInspection.archivedFolder.id)
+                                  : buildDriveFolderUrl(driveSettings.driveFolderId));
+
+                              return (
+                                <li
+                                  key={file.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                                >
+                                  <span className="min-w-0 truncate font-mono font-medium text-slate-800">
+                                    {file.name}
+                                  </span>
+                                  <div className="flex shrink-0 items-center gap-3 text-[11px] text-slate-500">
+                                    {formattedSize && (
+                                      <span className="font-mono tabular-nums">{formattedSize}</span>
+                                    )}
+                                    {formattedDate && (
+                                      <span className="font-mono tabular-nums">{formattedDate}</span>
+                                    )}
+                                    <a
+                                      href={fileUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                                      aria-label={`Open ${file.name} in Google Drive`}
+                                    >
+                                      <span>Open</span>
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : (
+                          <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs text-slate-500 leading-relaxed">
+                            No archived releases yet. Older{' '}
+                            <code className="font-mono text-[11px] text-slate-700">
+                              {slug}-v*.zip
+                            </code>{' '}
+                            packages in this folder will automatically move into{' '}
+                            <code className="font-mono text-[11px] text-slate-700">
+                              {ARCHIVED_SUBFOLDER_NAME}/
+                            </code>{' '}
+                            on your next publish.
+                          </p>
+                        )}
                       </div>
                     )}
 
@@ -923,7 +1041,11 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                     <code className="font-mono text-[11px] text-slate-900">
                       {versionedZipFilename}
                     </code>
-                    ) in the same folder
+                    ) — older versioned ZIPs move automatically into{' '}
+                    <code className="font-mono text-[11px] text-slate-900">
+                      {ARCHIVED_SUBFOLDER_NAME}/
+                    </code>{' '}
+                    on future publishes
                   </span>
                   <input
                     type="checkbox"
@@ -944,7 +1066,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                       <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
                       <span>{publishStatusMessage || 'Publishing release...'}</span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                       {PUBLISH_STEPS.map((step, idx) => {
                         const activeIdx = PUBLISH_STEPS.findIndex(
                           (s) => s.id === activePublishStep
@@ -1276,6 +1398,28 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                     {existingManifestId ? 'Update in place' : 'Create new manifest'}
                   </span>
                 </li>
+                {olderRootVersionedZips.length > 0 && !folderInspection?.archivedFolder && (
+                  <li className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="font-mono text-slate-900">{ARCHIVED_SUBFOLDER_NAME}/</span>
+                    <span className="font-semibold text-blue-700">Create subfolder</span>
+                  </li>
+                )}
+                {olderRootVersionedZips.length > 0 && (
+                  <li className="flex items-start justify-between gap-3 px-3.5 py-2.5">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="font-medium text-slate-900">
+                        {olderRootVersionedZips.length} older version
+                        {olderRootVersionedZips.length === 1 ? '' : 's'}
+                      </div>
+                      <div className="font-mono text-[11px] text-slate-600 break-all">
+                        {olderRootVersionedZips.map((f) => f.name).join(', ')}
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-semibold text-amber-700">
+                      Move to {ARCHIVED_SUBFOLDER_NAME}/
+                    </span>
+                  </li>
+                )}
               </ul>
 
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11.5px] text-amber-900 leading-relaxed">

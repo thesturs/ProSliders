@@ -1340,7 +1340,12 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     updaterConvertedNotice: '',
     updater: cfg.updater && typeof cfg.updater === 'object' ? deepClone(cfg.updater) : null,
     updaterDraftEnabled: cfg.updater && typeof cfg.updater.enabled === 'boolean' ? cfg.updater.enabled : true,
+    updaterDraftSource: cfg.updater && cfg.updater.source === 'github' ? 'github' : 'google-drive',
+    updaterDraftFallback: !!(cfg.updater && cfg.updater.fallbackEnabled),
     updaterDraftUrl: (cfg.updater && typeof cfg.updater.manifestUrl === 'string') ? cfg.updater.manifestUrl : '',
+    updaterDraftGithubRepo: (cfg.updater && typeof cfg.updater.githubRepo === 'string') ? cfg.updater.githubRepo : '',
+    updaterDraftGithubToken: '',
+    updaterDraftClearGithubToken: false,
     toastMessage: '',
     toastTimer: null,
   };
@@ -1715,6 +1720,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         contentWidthMode: 'theme',
         contentMaxWidth: 1200,
         showSafeAreaGuides: true,
+        forceFullWidth: false,
+        breakoutContainment: 'contain',
       },
       controls: {
         arrows: true,
@@ -1768,6 +1775,8 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       contentWidthMode: raw.contentWidthMode === 'custom' ? 'custom' : 'theme',
       contentMaxWidth: clamp(raw.contentMaxWidth !== undefined ? raw.contentMaxWidth : (proj && proj.width) || 1200, 640, 1920),
       showSafeAreaGuides: raw.showSafeAreaGuides !== false,
+      forceFullWidth: Boolean(raw.forceFullWidth),
+      breakoutContainment: raw.breakoutContainment === 'force' ? 'force' : 'contain',
     };
   }
 
@@ -2206,42 +2215,125 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     return { ok: true, normalizedUrl: normalized, wasConverted: normalized !== trimmed };
   }
 
-  function handleSaveUpdaterSettings() {
-    var norm = normalizeDriveManifestUrl(state.updaterDraftUrl);
-    if (!norm.ok) {
-      state.updaterError = norm.message;
-      state.updaterConvertedNotice = '';
-      render();
-      return;
+  function normalizeGithubRepo(raw) {
+    var trimmed = String(raw || '').trim();
+    if (!trimmed) return { ok: true, normalizedRepo: '', wasConverted: false };
+    var owner = '';
+    var repo = '';
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\//.test(trimmed)) {
+      var parsed;
+      try {
+        parsed = new URL(trimmed);
+      } catch (e) {
+        return { ok: false, message: 'Enter a valid GitHub repository (owner/repo) or HTTPS github.com URL.' };
+      }
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, message: 'GitHub repository URLs must use HTTPS (https://github.com/owner/repo).' };
+      }
+      var host = (parsed.hostname || '').toLowerCase();
+      if (host !== 'github.com' && host !== 'www.github.com') {
+        return { ok: false, message: 'Only github.com repository URLs or owner/repo identifiers are allowed.' };
+      }
+      var segs = parsed.pathname.split('/').filter(Boolean);
+      if (segs.length < 2) {
+        return { ok: false, message: 'Include both owner and repository name (e.g. https://github.com/owner/repo).' };
+      }
+      owner = segs[0];
+      repo = segs[1].replace(/\\.git$/i, '');
+    } else {
+      var cleaned = trimmed.replace(/^\\/+|\\/+$/g, '').replace(/^(?:www\\.)?github\\.com\\//i, '');
+      var parts = cleaned.split('/').filter(Boolean);
+      if (parts.length < 2) {
+        return { ok: false, message: 'Use owner/repo format (for example, acme/prosliders) or paste a github.com URL.' };
+      }
+      owner = parts[0];
+      repo = parts[1].replace(/\\.git$/i, '');
     }
-    state.updaterDraftUrl = norm.normalizedUrl;
+    if (
+      !/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/.test(owner) ||
+      !/^[a-zA-Z0-9._-]{1,100}$/.test(repo) ||
+      repo === '.' ||
+      repo === '..' ||
+      repo.indexOf('..') !== -1
+    ) {
+      return { ok: false, message: 'Invalid GitHub owner or repository name. Use owner/repo format.' };
+    }
+    var normalized = owner + '/' + repo;
+    return { ok: true, normalizedRepo: normalized, wasConverted: normalized !== trimmed };
+  }
+
+  function handleSaveUpdaterSettings() {
+    var src = state.updaterDraftSource === 'github' ? 'github' : 'google-drive';
+    var fb = !!state.updaterDraftFallback;
+    var normDrive = { ok: true, normalizedUrl: '', wasConverted: false };
+    var normRepo = { ok: true, normalizedRepo: '', wasConverted: false };
+
+    if (String(state.updaterDraftUrl || '').trim() || src === 'google-drive') {
+      normDrive = normalizeDriveManifestUrl(state.updaterDraftUrl);
+      if (!normDrive.ok && (src === 'google-drive' || fb)) {
+        state.updaterError = normDrive.message;
+        state.updaterConvertedNotice = '';
+        render();
+        return;
+      }
+    }
+
+    if (String(state.updaterDraftGithubRepo || '').trim() || src === 'github') {
+      normRepo = normalizeGithubRepo(state.updaterDraftGithubRepo);
+      if (!normRepo.ok && (src === 'github' || fb)) {
+        state.updaterError = normRepo.message;
+        state.updaterConvertedNotice = '';
+        render();
+        return;
+      }
+    }
+
+    if (normDrive.ok) state.updaterDraftUrl = normDrive.normalizedUrl;
+    if (normRepo.ok) state.updaterDraftGithubRepo = normRepo.normalizedRepo;
     state.updaterBusy = true;
     state.updaterError = null;
-    state.updaterConvertedNotice = norm.wasConverted
-      ? 'Converted Google Drive share link to direct download URL.'
-      : '';
+    state.updaterConvertedNotice =
+      src === 'github' && normRepo.wasConverted
+        ? 'Normalized GitHub repository to ' + normRepo.normalizedRepo + '.'
+        : src === 'google-drive' && normDrive.wasConverted
+        ? 'Converted Google Drive share link to direct download URL.'
+        : '';
     render();
+
+    var payload = {
+      enabled: !!state.updaterDraftEnabled,
+      source: src,
+      fallbackEnabled: fb,
+      manifestUrl: normDrive.ok ? normDrive.normalizedUrl : '',
+      githubRepo: normRepo.ok ? normRepo.normalizedRepo : '',
+      clearGithubToken: !!state.updaterDraftClearGithubToken,
+    };
+    if (!state.updaterDraftClearGithubToken && String(state.updaterDraftGithubToken || '').trim()) {
+      payload.githubToken = String(state.updaterDraftGithubToken).trim();
+    }
+
     apiRequest('updater', {
       method: 'POST',
-      body: JSON.stringify({
-        enabled: !!state.updaterDraftEnabled,
-        manifestUrl: norm.normalizedUrl,
-      }),
+      body: JSON.stringify(payload),
     })
       .then(function (res) {
         if (res && typeof res === 'object') {
           state.updater = res;
           state.updaterDraftEnabled = !!res.enabled;
+          state.updaterDraftSource = res.source === 'github' ? 'github' : 'google-drive';
+          state.updaterDraftFallback = !!res.fallbackEnabled;
           state.updaterDraftUrl = res.manifestUrl || '';
+          state.updaterDraftGithubRepo = res.githubRepo || '';
+          state.updaterDraftGithubToken = '';
+          state.updaterDraftClearGithubToken = false;
           if (res.wasConverted) {
-            state.updaterConvertedNotice = 'Converted Google Drive share link to direct download URL.';
+            state.updaterConvertedNotice =
+              state.updaterDraftSource === 'github'
+                ? 'Normalized GitHub repository to ' + state.updaterDraftGithubRepo + '.'
+                : 'Converted Google Drive share link to direct download URL.';
           }
         }
-        showToast(
-          norm.wasConverted
-            ? 'Converted Drive share link and saved update feed settings.'
-            : 'Saved Google Drive update feed settings.'
-        );
+        showToast('Saved plugin update source settings.');
       })
       .catch(function (err) {
         state.updaterError = err.message || 'Could not save update settings.';
@@ -2261,18 +2353,28 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         if (res && typeof res === 'object') {
           state.updater = res;
           state.updaterDraftEnabled = !!res.enabled;
+          state.updaterDraftSource = res.source === 'github' ? 'github' : 'google-drive';
+          state.updaterDraftFallback = !!res.fallbackEnabled;
           state.updaterDraftUrl = res.manifestUrl || '';
+          state.updaterDraftGithubRepo = res.githubRepo || '';
           if (res.lastError) {
             state.updaterError = res.lastError;
           } else if (res.updateAvailable) {
-            showToast('Update v' + (res.remoteVersion || '') + ' is available on WordPress Plugins.');
+            showToast(
+              'Update v' +
+                (res.remoteVersion || '') +
+                ' is available via ' +
+                (res.activeSource === 'github' ? 'GitHub Releases' : 'Google Drive') +
+                (res.usedFallback ? ' (fallback)' : '') +
+                '.'
+            );
           } else {
             showToast('ProSliders is up to date (v' + (res.installedVersion || cfg.version || '') + ').');
           }
         }
       })
       .catch(function (err) {
-        state.updaterError = err.message || 'Could not check Google Drive for updates.';
+        state.updaterError = err.message || 'Could not check for updates.';
       })
       .finally(function () {
         state.updaterCheckBusy = false;
@@ -2663,7 +2765,12 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 state.updaterError = state.updater.lastError || null;
                 state.updaterConvertedNotice = '';
                 state.updaterDraftEnabled = !!state.updater.enabled;
+                state.updaterDraftSource = state.updater.source === 'github' ? 'github' : 'google-drive';
+                state.updaterDraftFallback = !!state.updater.fallbackEnabled;
                 state.updaterDraftUrl = state.updater.manifestUrl || '';
+                state.updaterDraftGithubRepo = state.updater.githubRepo || '';
+                state.updaterDraftGithubToken = '';
+                state.updaterDraftClearGithubToken = false;
                 render();
               },
             })
@@ -4834,6 +4941,47 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               }),
             ])
           : null,
+        curLayout.mode === 'fullwidth'
+          ? el('label', { className: 'ps-checkbox-row' }, [
+              el('span', { text: 'Force Full-Width Breakout' }),
+              el('input', {
+                type: 'checkbox',
+                checked: Boolean(curLayout.forceFullWidth),
+                onChange: function (e) {
+                  setProjectLayoutPatch({ forceFullWidth: e.target.checked });
+                },
+              }),
+            ])
+          : null,
+        curLayout.mode === 'fullwidth' && curLayout.forceFullWidth
+          ? el('div', { className: 'ps-field' }, [
+              el('label', { className: 'ps-label', text: 'Columns, Sidebars & Clipped Containers' }),
+              el(
+                'select',
+                {
+                  className: 'ps-select',
+                  value: curLayout.breakoutContainment,
+                  onChange: function (e) {
+                    setProjectLayoutPatch({ breakoutContainment: e.target.value === 'force' ? 'force' : 'contain' });
+                  },
+                },
+                [
+                  el('option', { value: 'contain', text: 'Stay Inside Container (Smart Guard)', selected: curLayout.breakoutContainment === 'contain' }),
+                  el('option', { value: 'force', text: 'Force Edge-to-Edge (Always Breakout)', selected: curLayout.breakoutContainment === 'force' }),
+                ]
+              ),
+            ])
+          : null,
+        curLayout.mode === 'fullwidth'
+          ? el('p', {
+              className: 'ps-help',
+              text: curLayout.forceFullWidth
+                ? curLayout.breakoutContainment === 'contain'
+                  ? 'Breaks out edge-to-edge on classic boxed themes using measured offsets, while staying safely inside sidebars, columns, and clipped containers.'
+                  : 'Always aligns edge-to-edge across the viewport using measured parent offsets (LTR & RTL safe).'
+                : 'Off (Recommended): Uses clean container width and native WordPress alignfull—safe in block themes, page builders, columns, and mobile.',
+            })
+          : null,
         el('div', { className: 'ps-field-row' }, [
           el('div', { className: 'ps-field' }, [
             el('label', { className: 'ps-label', text: 'Desktop Height' }),
@@ -5349,21 +5497,38 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     if (!state.updaterModalOpen || !state.updater) return null;
     var u = state.updater;
     var pluginsHref = sanitizeSafeUrl(u.pluginsUrl || cfg.pluginsUrl || '', false);
-    var statusText = !u.manifestUrl
-      ? 'No Drive Manifest URL configured'
+    var draftSrc = state.updaterDraftSource === 'github' ? 'github' : 'google-drive';
+    var draftFb = !!state.updaterDraftFallback;
+    var showGithubFields = draftSrc === 'github' || draftFb;
+    var showDriveFields = draftSrc === 'google-drive' || draftFb;
+    var secondaryLabel = draftSrc === 'github' ? 'Google Drive' : 'GitHub Releases';
+    var primaryLabel = draftSrc === 'github' ? 'GitHub Releases' : 'Google Drive';
+    var activeSourceLabel = (u.activeSource === 'github' ? 'GitHub Releases' : 'Google Drive') +
+      (u.usedFallback ? ' (Automatic Fallback)' : '');
+    var hasConfiguredTarget =
+      (u.source === 'github' && !!u.githubRepo) ||
+      (u.source !== 'github' && !!u.manifestUrl) ||
+      (!!u.fallbackEnabled && (!!u.githubRepo || !!u.manifestUrl));
+    var hasDraftTarget =
+      (draftSrc === 'github' && !!state.updaterDraftGithubRepo.trim()) ||
+      (draftSrc === 'google-drive' && !!state.updaterDraftUrl.trim()) ||
+      (draftFb && (!!state.updaterDraftGithubRepo.trim() || !!state.updaterDraftUrl.trim()));
+
+    var statusText = !hasConfiguredTarget
+      ? 'No update source configured yet'
       : u.updateAvailable
       ? 'Update available: v' + (u.remoteVersion || '') + (u.remoteBuildId ? ' (Build ' + u.remoteBuildId + ')' : '')
       : u.lastStatus === 'error'
       ? 'Last check failed'
       : u.lastCheckedAt
-      ? 'Up to date (v' + (u.installedVersion || cfg.version || '') + ')'
-      : 'Ready to check Google Drive feed';
+      ? 'Up to date (v' + (u.installedVersion || cfg.version || '') + ') via ' + activeSourceLabel
+      : 'Ready to check ' + (u.source === 'github' ? 'GitHub Releases' : 'Google Drive');
 
     return el('div', {
       className: 'ps-modal-backdrop',
       role: 'dialog',
       'aria-modal': 'true',
-      'aria-label': 'Google Drive Plugin Updates',
+      'aria-label': 'Plugin Updates & Auto-Updater',
       onClick: function (e) {
         if (e.target === e.currentTarget) {
           state.updaterModalOpen = false;
@@ -5371,9 +5536,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         }
       },
     }, [
-      el('div', { className: 'ps-modal ps-modal-sm' }, [
+      el('div', { className: 'ps-modal ps-modal-sm', style: { maxWidth: '540px' } }, [
         el('div', { className: 'ps-modal-head' }, [
-          el('strong', { text: 'Google Drive Updates & Auto-Updater' }),
+          el('strong', { text: 'Plugin Updates & Auto-Updater' }),
           el('button', {
             type: 'button',
             className: 'ps-btn ps-btn-sm',
@@ -5423,62 +5588,223 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 render();
               },
             }),
-            el('span', { text: 'Enable automatic Google Drive update checks' }),
+            el('span', { text: 'Enable automatic plugin update checks' }),
           ]),
-          el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, [
-            el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
-              el('label', {
-                style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
-                text: 'Google Drive Update Manifest URL',
-              }),
-              u.defaultManifestUrl && u.defaultManifestUrl !== state.updaterDraftUrl
-                ? el('button', {
-                    type: 'button',
-                    className: 'ps-btn ps-btn-sm',
-                    style: { minHeight: '24px', padding: '0 8px', fontSize: '11px' },
-                    text: 'Use Bundled Drive URL',
-                    onClick: function () {
-                      state.updaterDraftUrl = u.defaultManifestUrl;
-                      state.updaterError = null;
-                      state.updaterConvertedNotice = 'Restored the bundled Google Drive Manifest URL.';
-                      render();
-                    },
-                  })
-                : null,
-            ]),
-            el('input', {
-              type: 'url',
-              className: 'ps-input',
-              'data-ps-focus': 'updater-manifest-url',
-              placeholder: 'Paste a Google Drive file share link or direct manifest download URL',
-              value: state.updaterDraftUrl,
-              onInput: function (e) {
-                state.updaterDraftUrl = e.target.value;
-                state.updaterConvertedNotice = '';
-              },
-              onBlur: function (e) {
-                var val = String(e.target.value || '').trim();
-                if (!val) return;
-                var norm = normalizeDriveManifestUrl(val);
-                if (norm.ok) {
-                  state.updaterDraftUrl = norm.normalizedUrl;
+          el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, [
+            el('label', {
+              style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
+              text: 'Primary Update Source',
+            }),
+            el('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' } }, [
+              el('button', {
+                type: 'button',
+                className: 'ps-btn' + (draftSrc === 'google-drive' ? ' ps-btn-active' : ''),
+                text: 'Google Drive',
+                onClick: function () {
+                  state.updaterDraftSource = 'google-drive';
                   state.updaterError = null;
-                  state.updaterConvertedNotice = norm.wasConverted
-                    ? 'Converted Google Drive share link to direct download URL.'
-                    : '';
                   render();
-                } else {
-                  state.updaterError = norm.message;
-                  state.updaterConvertedNotice = '';
+                },
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ps-btn' + (draftSrc === 'github' ? ' ps-btn-active' : ''),
+                text: 'GitHub Releases',
+                onClick: function () {
+                  state.updaterDraftSource = 'github';
+                  state.updaterError = null;
                   render();
-                }
+                },
+              }),
+            ]),
+            el('label', {
+              style: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '12px',
+                color: '#334155',
+                cursor: 'pointer',
+                padding: '7px 10px',
+                borderRadius: '6px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
               },
-            }),
-            el('div', {
-              style: { fontSize: '11px', color: '#64748b' },
-              text: 'Standard Google Drive file share links (/file/d/.../view) are automatically converted to direct download URLs.',
-            }),
+            }, [
+              el('input', {
+                type: 'checkbox',
+                checked: draftFb,
+                onChange: function (e) {
+                  state.updaterDraftFallback = !!e.target.checked;
+                  render();
+                },
+              }),
+              el('span', {
+                text: 'Automatic fallback to ' + secondaryLabel + ' if ' + primaryLabel + ' is unreachable',
+              }),
+            ]),
           ]),
+          showGithubFields
+            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' } }, [
+                el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
+                  el('label', {
+                    style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
+                    text: 'GitHub Repository ' + (draftSrc === 'github' ? '(Primary)' : '(Fallback)'),
+                  }),
+                  u.defaultGithubRepo && u.defaultGithubRepo !== state.updaterDraftGithubRepo
+                    ? el('button', {
+                        type: 'button',
+                        className: 'ps-btn ps-btn-sm',
+                        style: { minHeight: '24px', padding: '0 8px', fontSize: '11px' },
+                        text: 'Use Bundled GitHub Repo',
+                        onClick: function () {
+                          state.updaterDraftGithubRepo = u.defaultGithubRepo;
+                          state.updaterError = null;
+                          state.updaterConvertedNotice = 'Restored the bundled GitHub repository.';
+                          render();
+                        },
+                      })
+                    : null,
+                ]),
+                el('input', {
+                  type: 'text',
+                  className: 'ps-input',
+                  'data-ps-focus': 'updater-github-repo',
+                  placeholder: 'owner/repo or https://github.com/owner/repo',
+                  value: state.updaterDraftGithubRepo,
+                  onInput: function (e) {
+                    state.updaterDraftGithubRepo = e.target.value;
+                    state.updaterConvertedNotice = '';
+                  },
+                  onBlur: function (e) {
+                    var val = String(e.target.value || '').trim();
+                    if (!val) return;
+                    var norm = normalizeGithubRepo(val);
+                    if (norm.ok) {
+                      state.updaterDraftGithubRepo = norm.normalizedRepo;
+                      state.updaterError = null;
+                      state.updaterConvertedNotice = norm.wasConverted
+                        ? 'Normalized GitHub repository to ' + norm.normalizedRepo + '.'
+                        : '';
+                      render();
+                    } else {
+                      state.updaterError = norm.message;
+                      state.updaterConvertedNotice = '';
+                      render();
+                    }
+                  },
+                }),
+                el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, [
+                  el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
+                    el('label', {
+                      style: { fontSize: '11.5px', fontWeight: '600', color: '#334155' },
+                      text: 'Private Repository Access Token (Optional)',
+                    }),
+                    !u.githubTokenViaConstant && u.hasGithubToken && !state.updaterDraftClearGithubToken
+                      ? el('button', {
+                          type: 'button',
+                          className: 'ps-btn ps-btn-sm',
+                          style: { minHeight: '22px', padding: '0 8px', fontSize: '11px', color: '#b91c1c' },
+                          text: 'Remove Saved Token',
+                          onClick: function () {
+                            state.updaterDraftClearGithubToken = true;
+                            state.updaterDraftGithubToken = '';
+                            render();
+                          },
+                        })
+                      : null,
+                  ]),
+                  u.githubTokenViaConstant
+                    ? el('div', {
+                        style: {
+                          padding: '7px 10px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: '#f8fafc',
+                          fontSize: '11.5px',
+                          color: '#334155',
+                        },
+                        text: 'Configured securely via PROSLIDERS_GITHUB_TOKEN in wp-config.php.',
+                      })
+                    : el('input', {
+                        type: 'password',
+                        autocomplete: 'new-password',
+                        className: 'ps-input',
+                        'data-ps-focus': 'updater-github-token',
+                        placeholder: state.updaterDraftClearGithubToken
+                          ? 'Saved token will be removed on Save'
+                          : u.hasGithubToken
+                          ? 'Saved token hidden — enter a new token to replace'
+                          : 'Leave blank for public repos (Contents: Read-only token for private repos)',
+                        value: state.updaterDraftGithubToken,
+                        onInput: function (e) {
+                          state.updaterDraftGithubToken = e.target.value;
+                          if (e.target.value) state.updaterDraftClearGithubToken = false;
+                        },
+                      }),
+                  el('div', {
+                    style: { fontSize: '11px', color: '#64748b' },
+                    text: 'Public repositories require no token. Saved tokens are stored only on your WordPress server and never returned to the browser.',
+                  }),
+                ]),
+              ])
+            : null,
+          showDriveFields
+            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' } }, [
+                el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
+                  el('label', {
+                    style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
+                    text: 'Google Drive Manifest URL ' + (draftSrc === 'google-drive' ? '(Primary)' : '(Fallback)'),
+                  }),
+                  u.defaultManifestUrl && u.defaultManifestUrl !== state.updaterDraftUrl
+                    ? el('button', {
+                        type: 'button',
+                        className: 'ps-btn ps-btn-sm',
+                        style: { minHeight: '24px', padding: '0 8px', fontSize: '11px' },
+                        text: 'Use Bundled Drive URL',
+                        onClick: function () {
+                          state.updaterDraftUrl = u.defaultManifestUrl;
+                          state.updaterError = null;
+                          state.updaterConvertedNotice = 'Restored the bundled Google Drive Manifest URL.';
+                          render();
+                        },
+                      })
+                    : null,
+                ]),
+                el('input', {
+                  type: 'url',
+                  className: 'ps-input',
+                  'data-ps-focus': 'updater-manifest-url',
+                  placeholder: 'Paste a Google Drive file share link or direct manifest download URL',
+                  value: state.updaterDraftUrl,
+                  onInput: function (e) {
+                    state.updaterDraftUrl = e.target.value;
+                    state.updaterConvertedNotice = '';
+                  },
+                  onBlur: function (e) {
+                    var val = String(e.target.value || '').trim();
+                    if (!val) return;
+                    var norm = normalizeDriveManifestUrl(val);
+                    if (norm.ok) {
+                      state.updaterDraftUrl = norm.normalizedUrl;
+                      state.updaterError = null;
+                      state.updaterConvertedNotice = norm.wasConverted
+                        ? 'Converted Google Drive share link to direct download URL.'
+                        : '';
+                      render();
+                    } else {
+                      state.updaterError = norm.message;
+                      state.updaterConvertedNotice = '';
+                      render();
+                    }
+                  },
+                }),
+                el('div', {
+                  style: { fontSize: '11px', color: '#64748b' },
+                  text: 'Standard Google Drive file share links (/file/d/.../view) are automatically converted to direct download URLs.',
+                }),
+              ])
+            : null,
           state.updaterConvertedNotice
             ? el('div', {
                 style: {
@@ -5516,7 +5842,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               el('button', {
                 type: 'button',
                 className: 'ps-btn ps-btn-primary',
-                disabled: state.updaterCheckBusy || state.updaterBusy || !state.updaterDraftUrl.trim(),
+                disabled: state.updaterCheckBusy || state.updaterBusy || !hasDraftTarget,
                 text: state.updaterCheckBusy ? 'Checking...' : 'Check for Updates Now',
                 onClick: handleCheckUpdatesNow,
               }),

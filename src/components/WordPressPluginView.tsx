@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileCode2,
+  GitBranch,
   Package,
 } from 'lucide-react';
 import type { SliderProject } from '../types/slider';
@@ -22,8 +23,10 @@ import {
   sanitizePluginSlug,
   saveDriveUpdaterSettings,
   type DriveUpdaterSettings,
+  type UpdateSource,
 } from '../utils/googleDrivePublisher';
 import { DriveReleasesPanel } from './DriveReleasesPanel';
+import { GitHubReleasesPanel } from './GitHubReleasesPanel';
 import { EmbeddedUpdaterCard } from './EmbeddedUpdaterCard';
 
 interface WordPressPluginViewProps {
@@ -45,10 +48,16 @@ export function WordPressPluginView({
     return {
       ...DEFAULT_WP_PLUGIN_CONFIG,
       includeAutoUpdater: saved.enabled,
+      updateSource: saved.updateSource === 'github' ? 'github' : 'google-drive',
+      updateFallbackEnabled: Boolean(saved.fallbackEnabled),
       updateManifestUrl: resolveEffectiveManifestUrl(saved),
+      githubRepo: saved.githubRepo || '',
     };
   });
   const [activeTab, setActiveTab] = useState<'package' | 'drive'>('package');
+  const [releaseChannel, setReleaseChannel] = useState<UpdateSource>(() =>
+    driveSettings.updateSource === 'github' ? 'github' : 'google-drive'
+  );
   const [selectedFilePath, setSelectedFilePath] = useState<string>(
     `${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}/${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}.php`
   );
@@ -65,12 +74,30 @@ export function WordPressPluginView({
   );
 
   useEffect(() => {
+    const nextSource: UpdateSource =
+      driveSettings.updateSource === 'github' ? 'github' : 'google-drive';
+    const nextFallback = Boolean(driveSettings.fallbackEnabled);
+    const nextGithubRepo = driveSettings.githubRepo || '';
     setConfig((prev) =>
-      prev.updateManifestUrl === effectiveManifestUrl
+      prev.updateManifestUrl === effectiveManifestUrl &&
+      prev.updateSource === nextSource &&
+      Boolean(prev.updateFallbackEnabled) === nextFallback &&
+      (prev.githubRepo || '') === nextGithubRepo
         ? prev
-        : { ...prev, updateManifestUrl: effectiveManifestUrl }
+        : {
+            ...prev,
+            updateManifestUrl: effectiveManifestUrl,
+            updateSource: nextSource,
+            updateFallbackEnabled: nextFallback,
+            githubRepo: nextGithubRepo,
+          }
     );
-  }, [effectiveManifestUrl]);
+  }, [
+    effectiveManifestUrl,
+    driveSettings.updateSource,
+    driveSettings.fallbackEnabled,
+    driveSettings.githubRepo,
+  ]);
 
   const generatedFiles = useMemo(
     () => generateWordPressPluginFiles(projects, config),
@@ -141,9 +168,9 @@ export function WordPressPluginView({
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
             Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
             installable WordPress {config.testedUpTo}+ plugin archive (v{config.version}) with a
-            Studio-matched WP Admin visual editor, Google Drive release publishing and SHA-256
-            auto-updates, full scrim/vignette and media opacity controls, animated slide
-            transitions, responsive scaling, an interactive Gutenberg block, and{' '}
+            Studio-matched WP Admin visual editor, Google Drive and GitHub Releases auto-updates
+            with optional automatic fallback, full scrim/vignette and media opacity controls,
+            animated slide transitions, responsive scaling, an interactive Gutenberg block, and{' '}
             <code className="font-mono text-xs">.ss3</code> import.
           </p>
         </div>
@@ -173,7 +200,7 @@ export function WordPressPluginView({
             }`}
           >
             <CloudUpload className="h-4 w-4 text-blue-600" />
-            <span>Drive &amp; Updates</span>
+            <span>Releases &amp; Updates</span>
           </button>
 
           {primarySlider && (
@@ -190,50 +217,102 @@ export function WordPressPluginView({
       </section>
 
       {/* Sub-Navigation Tabs */}
-      <div
-        role="tablist"
-        aria-label="WordPress plugin packager views"
-        className="mt-5 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'package'}
-          onClick={() => setActiveTab('package')}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
-            activeTab === 'package'
-              ? 'bg-slate-900 text-white'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="WordPress plugin packager views"
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
         >
-          <Code2 className="h-3.5 w-3.5" />
-          <span>Package &amp; Code</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'drive'}
-          onClick={() => setActiveTab('drive')}
-          className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
-            activeTab === 'drive'
-              ? 'bg-slate-900 text-white'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <CloudUpload className="h-3.5 w-3.5" />
-          <span>Drive &amp; Updates</span>
-        </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'package'}
+            onClick={() => setActiveTab('package')}
+            className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'package'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" />
+            <span>Package &amp; Code</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'drive'}
+            onClick={() => setActiveTab('drive')}
+            className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'drive'
+                ? 'bg-slate-900 text-white'
+                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+          >
+            <CloudUpload className="h-3.5 w-3.5" />
+            <span>Releases &amp; Updates</span>
+          </button>
+        </div>
+
+        {activeTab === 'drive' && (
+          <div
+            role="tablist"
+            aria-label="Release publishing channel"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={releaseChannel === 'google-drive'}
+              onClick={() => setReleaseChannel('google-drive')}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                releaseChannel === 'google-drive'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <CloudUpload className="h-3.5 w-3.5" />
+              <span>Google Drive</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={releaseChannel === 'github'}
+              onClick={() => setReleaseChannel('github')}
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                releaseChannel === 'github'
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}
+            >
+              <GitBranch className="h-3.5 w-3.5" />
+              <span>GitHub Releases</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {activeTab === 'drive' ? (
-        <DriveReleasesPanel
-          projects={projects}
-          config={config}
-          driveSettings={driveSettings}
-          onChangeConfig={setConfig}
-          onChangeDriveSettings={setDriveSettings}
-          onNotify={onNotify}
-        />
+        releaseChannel === 'github' ? (
+          <div className="mt-6">
+            <GitHubReleasesPanel
+              projects={projects}
+              config={config}
+              driveSettings={driveSettings}
+              onChangeConfig={setConfig}
+              onChangeDriveSettings={setDriveSettings}
+              onNotify={onNotify}
+            />
+          </div>
+        ) : (
+          <DriveReleasesPanel
+            projects={projects}
+            config={config}
+            driveSettings={driveSettings}
+            onChangeConfig={setConfig}
+            onChangeDriveSettings={setDriveSettings}
+            onNotify={onNotify}
+          />
+        )
       ) : (
       /* Configuration & Embed Snippets Grid */
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -320,7 +399,7 @@ export function WordPressPluginView({
                   ['includeGutenbergBlock', 'Gutenberg Block with Live Preview (prosliders/slider)'],
                   ['includeSS3Importer', 'Native PHP Smart Slider 3 (.ss3) Importer'],
                   ['includeDynamicGenerator', 'WP_Query & WooCommerce Dynamic Slides'],
-                  ['includeAutoUpdater', 'Google Drive Auto-Updater (SHA-256 Verified)'],
+                  ['includeAutoUpdater', 'Auto-Updater (Google Drive & GitHub Releases)'],
                   ['lazyLoadImages', 'Native Image Lazy-Loading (LCP-First Slide 1)'],
                   ['minifyAssets', 'Minify CSS, JS & Bundled JSON Assets'],
                 ] as const
@@ -355,7 +434,12 @@ export function WordPressPluginView({
                 driveSettings={driveSettings}
                 slug={sanitizePluginSlug(config.pluginSlug)}
                 onChangeDriveSettings={setDriveSettings}
-                onOpenDriveTab={() => setActiveTab('drive')}
+                onOpenDriveTab={() => {
+                  setReleaseChannel(
+                    driveSettings.updateSource === 'github' ? 'github' : 'google-drive'
+                  );
+                  setActiveTab('drive');
+                }}
               />
             )}
           </div>

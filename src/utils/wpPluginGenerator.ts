@@ -14,6 +14,7 @@ import {
 } from './wpGutenbergBlockBundle';
 import { generateWordPressPluginUpdaterPhp } from './wpPluginUpdaterPhp';
 import { minifyCss, minifyJs } from './assetMinifier';
+import { normalizeGitHubRepo, type UpdateSource } from './googleDrivePublisher';
 
 export interface WordPressPluginConfig {
   pluginName: string;
@@ -27,7 +28,10 @@ export interface WordPressPluginConfig {
   includeSS3Importer: boolean;
   includeDynamicGenerator: boolean;
   includeAutoUpdater: boolean;
+  updateSource?: UpdateSource;
+  updateFallbackEnabled?: boolean;
   updateManifestUrl: string;
+  githubRepo?: string;
   lazyLoadImages: boolean;
   minifyAssets: boolean;
 }
@@ -52,7 +56,10 @@ export const DEFAULT_WP_PLUGIN_CONFIG: WordPressPluginConfig = {
   includeSS3Importer: true,
   includeDynamicGenerator: true,
   includeAutoUpdater: true,
+  updateSource: 'google-drive',
+  updateFallbackEnabled: false,
   updateManifestUrl: '',
+  githubRepo: '',
   lazyLoadImages: true,
   minifyAssets: true,
 };
@@ -82,14 +89,26 @@ export function generateWordPressPluginFiles(
   const rawBundledJson = JSON.stringify(projects, null, 2);
   const bundledJson = config.minifyAssets ? JSON.stringify(projects) : rawBundledJson;
   const buildId = computePluginBuildId(rawBundledJson, config.version);
+  const defaultUpdateSource: UpdateSource =
+    config.updateSource === 'github' ? 'github' : 'google-drive';
   const defaultUpdateUrl = escapePhpString((config.updateManifestUrl || '').trim());
+  const normalizedGithub = config.githubRepo
+    ? normalizeGitHubRepo(config.githubRepo)
+    : null;
+  const defaultGithubRepo = escapePhpString(
+    normalizedGithub && normalizedGithub.ok ? normalizedGithub.repo : ''
+  );
+  const pluginUpdateUri =
+    defaultUpdateSource === 'github' && defaultGithubRepo
+      ? `https://github.com/${defaultGithubRepo}`
+      : `https://drive.google.com/${slug}`;
 
   const mainPhp = `<?php
 /**
  * Plugin Name:       ${pluginName}
  * Plugin URI:        https://prosliders.local/docs
- * Update URI:        https://drive.google.com/${slug}
- * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, full-width boxed content layout, automatic Studio bundle sync on upgrade, Google Drive auto-updater with SHA-256 verification, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
+ * Update URI:        ${pluginUpdateUri}
+ * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, full-width boxed content layout, automatic Studio bundle sync on upgrade, Google Drive and GitHub Releases auto-updater with SHA-256 verification, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
  * Version:           ${config.version}
  * Requires at least: 6.4
  * Tested up to:      ${config.testedUpTo}
@@ -114,7 +133,10 @@ define( 'PROSLIDERS_DB_VERSION_KEY', 'prosliders_db_version' );
 define( 'PROSLIDERS_BUNDLE_HASH_KEY', 'prosliders_bundle_hash' );
 define( 'PROSLIDERS_SYNC_META_KEY', 'prosliders_sync_meta' );
 define( 'PROSLIDERS_UPDATER_OPTION_KEY', 'prosliders_updater_settings' );
+define( 'PROSLIDERS_DEFAULT_UPDATE_SOURCE', '${defaultUpdateSource}' );
+define( 'PROSLIDERS_DEFAULT_UPDATE_FALLBACK', ${config.updateFallbackEnabled ? 'true' : 'false'} );
 define( 'PROSLIDERS_DEFAULT_UPDATE_URL', '${defaultUpdateUrl}' );
+define( 'PROSLIDERS_DEFAULT_GITHUB_REPO', '${defaultGithubRepo}' );
 
 ${config.includeSS3Importer ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-ss3-importer.php';" : ''}
 ${config.includeDynamicGenerator ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-dynamic-generator.php';" : ''}
@@ -343,21 +365,29 @@ ${config.includeAutoUpdater !== false ? "        if ( class_exists( 'ProSliders_
         $this->sync_bundled_sliders( 'merge', 'plugin-replace' );
     }
 
-    public function register_frontend_assets() {
-        wp_register_style(
-            'prosliders-frontend',
-            PROSLIDERS_PLUGIN_URL . 'assets/css/prosliders-frontend.css',
-            array(),
-            $this->get_asset_version( 'assets/css/prosliders-frontend.css' )
-        );
+    private function register_shared_frontend_handles() {
+        if ( ! wp_style_is( 'prosliders-frontend', 'registered' ) ) {
+            wp_register_style(
+                'prosliders-frontend',
+                PROSLIDERS_PLUGIN_URL . 'assets/css/prosliders-frontend.css',
+                array(),
+                $this->get_asset_version( 'assets/css/prosliders-frontend.css' )
+            );
+        }
 
-        wp_register_script(
-            'prosliders-frontend',
-            PROSLIDERS_PLUGIN_URL . 'assets/js/prosliders-frontend.js',
-            array(),
-            $this->get_asset_version( 'assets/js/prosliders-frontend.js' ),
-            array( 'in_footer' => true, 'strategy' => 'defer' )
-        );
+        if ( ! wp_script_is( 'prosliders-frontend', 'registered' ) ) {
+            wp_register_script(
+                'prosliders-frontend',
+                PROSLIDERS_PLUGIN_URL . 'assets/js/prosliders-frontend.js',
+                array(),
+                $this->get_asset_version( 'assets/js/prosliders-frontend.js' ),
+                array( 'in_footer' => true, 'strategy' => 'defer' )
+            );
+        }
+    }
+
+    public function register_frontend_assets() {
+        $this->register_shared_frontend_handles();
 
         // Conditional head enqueueing: load CSS/JS only on pages that actually render a slider
         if ( is_singular() ) {
@@ -381,7 +411,7 @@ ${config.includeAutoUpdater !== false ? "        if ( class_exists( 'ProSliders_
         $target = '';
         if ( preg_match( '/\\[(?:prosliders|smartslider3)[^\\]]*(?:alias|id|slider)=["\\x27]([^"\\x27]+)["\\x27]/i', $content, $m ) ) {
             $target = $m[1];
-        } elseif ( preg_match( '/wp:prosliders\\/slider\\s+\\{[^}]*"(?:alias|sliderId)"\\s*:\\s*"([^"]+)"/i', $content, $m ) ) {
+        } elseif ( preg_match( '/wp:prosliders\\/slider\\s+\\{[^}]*"(?:alias|id|sliderId)"\\s*:\\s*"([^"]+)"/i', $content, $m ) ) {
             $target = $m[1];
         }
         $slider = '' !== $target ? $this->find_slider( $target ) : null;
@@ -465,6 +495,7 @@ ${
 }
 
     public function register_shortcode_and_block() {
+        $this->register_shared_frontend_handles();
         add_shortcode( 'prosliders', array( $this, 'render_shortcode' ) );
         add_shortcode( 'smartslider3', array( $this, 'render_shortcode' ) ); // Seamless migration alias
 ${
@@ -497,24 +528,34 @@ ${
             );
 
             register_block_type( 'prosliders/slider', array(
+                'api_version'     => 3,
                 'editor_script'   => 'prosliders-block-editor',
                 'editor_style'    => 'prosliders-block-editor',
-                'render_callback' => array( $this, 'render_shortcode' ),
+                'style'           => 'prosliders-frontend',
+                'view_script'     => 'prosliders-frontend',
+                'render_callback' => array( $this, 'render_block' ),
                 'supports'        => array(
-                    'align' => array( 'wide', 'full' ),
-                    'html'  => false,
+                    'align'           => array( 'wide', 'full' ),
+                    'anchor'          => true,
+                    'customClassName' => true,
+                    'spacing'         => array(
+                        'margin' => array( 'top', 'bottom' ),
+                    ),
+                    'html'            => false,
                 ),
                 'attributes'      => array(
-                    'id'               => array( 'type' => 'string', 'default' => '' ),
-                    'alias'            => array( 'type' => 'string', 'default' => '' ),
-                    'align'            => array( 'type' => 'string', 'default' => '' ),
-                    'layoutMode'       => array( 'type' => 'string', 'default' => '' ),
-                    'desktopHeight'    => array( 'type' => 'number', 'default' => 0 ),
-                    'tabletHeight'     => array( 'type' => 'number', 'default' => 0 ),
-                    'mobileHeight'     => array( 'type' => 'number', 'default' => 0 ),
-                    'contentWidthMode' => array( 'type' => 'string', 'default' => '' ),
-                    'contentMaxWidth'  => array( 'type' => 'number', 'default' => 0 ),
-                    'isPreviewExample' => array( 'type' => 'boolean', 'default' => false ),
+                    'id'                  => array( 'type' => 'string', 'default' => '' ),
+                    'alias'               => array( 'type' => 'string', 'default' => '' ),
+                    'align'               => array( 'type' => 'string', 'default' => '' ),
+                    'layoutMode'          => array( 'type' => 'string', 'default' => '' ),
+                    'desktopHeight'       => array( 'type' => 'number', 'default' => 0 ),
+                    'tabletHeight'        => array( 'type' => 'number', 'default' => 0 ),
+                    'mobileHeight'        => array( 'type' => 'number', 'default' => 0 ),
+                    'contentWidthMode'    => array( 'type' => 'string', 'default' => '' ),
+                    'contentMaxWidth'     => array( 'type' => 'number', 'default' => 0 ),
+                    'forceFullWidth'      => array( 'type' => 'string', 'default' => '' ),
+                    'breakoutContainment' => array( 'type' => 'string', 'default' => '' ),
+                    'isPreviewExample'    => array( 'type' => 'boolean', 'default' => false ),
                 ),
             ) );
         }`
@@ -560,21 +601,37 @@ ${
         return $width;
     }
 
+    public function render_block( $attributes, $content = '', $block = null ) {
+        return $this->render_slider_markup( is_array( $attributes ) ? $attributes : array(), true );
+    }
+
     public function render_shortcode( $atts ) {
+        return $this->render_slider_markup( is_array( $atts ) ? $atts : array(), false );
+    }
+
+    private function render_slider_markup( $raw_atts, $is_block = false ) {
+        $raw_anchor = ( is_array( $raw_atts ) && ! empty( $raw_atts['anchor'] ) )
+            ? sanitize_title( (string) $raw_atts['anchor'] )
+            : '';
+
         $atts = shortcode_atts(
             array(
-                'id'               => '',
-                'slider'           => '',
-                'alias'            => '',
-                'align'            => '',
-                'layoutMode'       => '',
-                'desktopHeight'    => 0,
-                'tabletHeight'     => 0,
-                'mobileHeight'     => 0,
-                'contentWidthMode' => '',
-                'contentMaxWidth'  => 0,
+                'id'                  => '',
+                'slider'              => '',
+                'alias'               => '',
+                'align'               => '',
+                'layoutMode'          => '',
+                'desktopHeight'       => 0,
+                'tabletHeight'        => 0,
+                'mobileHeight'        => 0,
+                'contentWidthMode'    => '',
+                'contentMaxWidth'     => 0,
+                'forceFullWidth'      => '',
+                'force_fullwidth'     => '',
+                'breakoutContainment' => '',
+                'breakout_mode'       => '',
             ),
-            $atts,
+            $raw_atts,
             'prosliders'
         );
 
@@ -624,22 +681,46 @@ ${
             $layout['mode'] = 'fullwidth';
         }
 
+        $force_raw = '' !== trim( (string) $atts['forceFullWidth'] )
+            ? (string) $atts['forceFullWidth']
+            : (string) $atts['force_fullwidth'];
+        $force_key = strtolower( trim( $force_raw ) );
+        if ( in_array( $force_key, array( 'on', '1', 'true', 'yes' ), true ) ) {
+            $layout['forceFullWidth'] = true;
+        } elseif ( in_array( $force_key, array( 'off', '0', 'false', 'no' ), true ) ) {
+            $layout['forceFullWidth'] = false;
+        }
+
+        $containment_raw = '' !== trim( (string) $atts['breakoutContainment'] )
+            ? (string) $atts['breakoutContainment']
+            : (string) $atts['breakout_mode'];
+        $containment_key = sanitize_key( $containment_raw );
+        if ( in_array( $containment_key, array( 'contain', 'force' ), true ) ) {
+            $layout['breakoutContainment'] = $containment_key;
+        }
+
         $slider['layout'] = array(
-            'mode'               => isset( $layout['mode'] ) && 'fullwidth' === $layout['mode'] ? 'fullwidth' : 'boxed',
-            'contentWidthMode'   => isset( $layout['contentWidthMode'] ) && 'custom' === $layout['contentWidthMode'] ? 'custom' : 'theme',
-            'contentMaxWidth'    => isset( $layout['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout['contentMaxWidth'] ) ) ) : 1200,
-            'showSafeAreaGuides' => ! isset( $layout['showSafeAreaGuides'] ) || ! empty( $layout['showSafeAreaGuides'] ),
+            'mode'                => isset( $layout['mode'] ) && 'fullwidth' === $layout['mode'] ? 'fullwidth' : 'boxed',
+            'contentWidthMode'    => isset( $layout['contentWidthMode'] ) && 'custom' === $layout['contentWidthMode'] ? 'custom' : 'theme',
+            'contentMaxWidth'     => isset( $layout['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout['contentMaxWidth'] ) ) ) : 1200,
+            'showSafeAreaGuides'  => ! isset( $layout['showSafeAreaGuides'] ) || ! empty( $layout['showSafeAreaGuides'] ),
+            'forceFullWidth'      => ! empty( $layout['forceFullWidth'] ),
+            'breakoutContainment' => isset( $layout['breakoutContainment'] ) && 'force' === $layout['breakoutContainment'] ? 'force' : 'contain',
         );
 
+        $this->register_shared_frontend_handles();
         wp_enqueue_style( 'prosliders-frontend' );
         wp_enqueue_script( 'prosliders-frontend' );
 
+        $use_block_wrapper = $is_block && function_exists( 'get_block_wrapper_attributes' );
         $classes = array( 'prosliders-root' );
-        if ( in_array( $atts['align'], array( 'wide', 'full' ), true ) && 'boxed' !== $layout_override ) {
+        if ( ! $use_block_wrapper && in_array( $atts['align'], array( 'wide', 'full' ), true ) && 'boxed' !== $layout_override ) {
             $classes[] = 'align' . $atts['align'];
         }
         if ( 'fullwidth' === $slider['layout']['mode'] ) {
             $classes[] = 'ss-layout-fullwidth';
+        } elseif ( 'boxed' === $layout_override ) {
+            $classes[] = 'ss-layout-boxed';
         }
 
         $encoded = wp_json_encode( $slider );
@@ -652,15 +733,36 @@ ${
             ? self::sanitize_safe_hex( $slider['slides'][0]['background']['color'], '#0f172a' )
             : '#0f172a';
         $inline_style = sprintf(
-            '--ss-height-desktop:%dpx;--ss-height-tablet:%dpx;--ss-height-mobile:%dpx;background-color:%s;',
+            '--ss-height-desktop:%dpx;--ss-height-tablet:%dpx;--ss-height-mobile:%dpx;--ss-theme-wide-width:%s;background-color:%s;',
             $h_desktop,
             $h_tablet,
             $h_mobile,
+            $theme_width,
             $base_bg
         );
 
+        if ( $use_block_wrapper ) {
+            $wrapper_args = array(
+                'class'                     => implode( ' ', $classes ),
+                'style'                     => $inline_style,
+                'data-slider'               => $encoded,
+                'data-lazy'                 => '${config.lazyLoadImages ? '1' : '0'}',
+                'data-theme-width'          => $theme_width,
+                'data-layout-mode'          => $slider['layout']['mode'],
+                'data-force-fullwidth'      => ! empty( $slider['layout']['forceFullWidth'] ) ? '1' : '0',
+                'data-breakout-containment' => $slider['layout']['breakoutContainment'],
+                'role'                      => 'region',
+                'aria-roledescription'      => 'carousel',
+                'aria-label'                => $slider['name'],
+            );
+            if ( '' === $raw_anchor ) {
+                $wrapper_args['id'] = $wrapper_id;
+            }
+            return sprintf( '<div %s></div>', get_block_wrapper_attributes( $wrapper_args ) );
+        }
+
         return sprintf(
-            '<div id="%1$s" class="%2$s" style="%8$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" data-layout-mode="%7$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
+            '<div id="%1$s" class="%2$s" style="%8$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" data-layout-mode="%7$s" data-force-fullwidth="%9$s" data-breakout-containment="%10$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
             $wrapper_id,
             esc_attr( implode( ' ', $classes ) ),
             esc_attr( $encoded ),
@@ -668,7 +770,9 @@ ${
             esc_attr( $slider['name'] ),
             esc_attr( $theme_width ),
             esc_attr( $slider['layout']['mode'] ),
-            esc_attr( $inline_style )
+            esc_attr( $inline_style ),
+            ! empty( $slider['layout']['forceFullWidth'] ) ? '1' : '0',
+            esc_attr( $slider['layout']['breakoutContainment'] )
         );
     }
 
@@ -1012,10 +1116,12 @@ ${
             'tabletHeight'         => isset( $raw['tabletHeight'] ) ? max( 220, min( 1000, intval( $raw['tabletHeight'] ) ) ) : 480,
             'mobileHeight'         => isset( $raw['mobileHeight'] ) ? max( 200, min( 900, intval( $raw['mobileHeight'] ) ) ) : 420,
             'layout'               => array(
-                'mode'               => isset( $layout_in['mode'] ) && 'fullwidth' === $layout_in['mode'] ? 'fullwidth' : 'boxed',
-                'contentWidthMode'   => isset( $layout_in['contentWidthMode'] ) && 'custom' === $layout_in['contentWidthMode'] ? 'custom' : 'theme',
-                'contentMaxWidth'    => isset( $layout_in['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout_in['contentMaxWidth'] ) ) ) : 1200,
-                'showSafeAreaGuides' => ! isset( $layout_in['showSafeAreaGuides'] ) || ! empty( $layout_in['showSafeAreaGuides'] ),
+                'mode'                => isset( $layout_in['mode'] ) && 'fullwidth' === $layout_in['mode'] ? 'fullwidth' : 'boxed',
+                'contentWidthMode'    => isset( $layout_in['contentWidthMode'] ) && 'custom' === $layout_in['contentWidthMode'] ? 'custom' : 'theme',
+                'contentMaxWidth'     => isset( $layout_in['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout_in['contentMaxWidth'] ) ) ) : 1200,
+                'showSafeAreaGuides'  => ! isset( $layout_in['showSafeAreaGuides'] ) || ! empty( $layout_in['showSafeAreaGuides'] ),
+                'forceFullWidth'      => ! empty( $layout_in['forceFullWidth'] ),
+                'breakoutContainment' => isset( $layout_in['breakoutContainment'] ) && 'force' === $layout_in['breakoutContainment'] ? 'force' : 'contain',
             ),
             'controls'             => array(
                 'arrows'             => ! isset( $controls_in['arrows'] ) || ! empty( $controls_in['arrows'] ),
@@ -1153,7 +1259,7 @@ ${
 
     public function rest_get_updater() {
         if ( ! $this->ensure_updater_loaded() ) {
-            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+            return new WP_Error( 'updater_disabled', 'The Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
         }
         $response = rest_ensure_response( ProSliders_Plugin_Updater::instance()->get_status_payload() );
         if ( $response instanceof WP_REST_Response ) {
@@ -1164,12 +1270,26 @@ ${
 
     public function rest_save_updater( WP_REST_Request $request ) {
         if ( ! $this->ensure_updater_loaded() ) {
-            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+            return new WP_Error( 'updater_disabled', 'The Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
         }
         $params = $request->get_json_params();
         $enabled = ! is_array( $params ) || ! isset( $params['enabled'] ) || ! empty( $params['enabled'] );
         $manifest_url = is_array( $params ) && isset( $params['manifestUrl'] ) ? (string) $params['manifestUrl'] : '';
-        $result = ProSliders_Plugin_Updater::instance()->save_settings( $enabled, $manifest_url );
+        $source = is_array( $params ) && isset( $params['source'] ) ? (string) $params['source'] : null;
+        $fallback_enabled = is_array( $params ) && array_key_exists( 'fallbackEnabled', $params ) ? ! empty( $params['fallbackEnabled'] ) : null;
+        $github_repo = is_array( $params ) && array_key_exists( 'githubRepo', $params ) ? (string) $params['githubRepo'] : null;
+        $github_token = is_array( $params ) && isset( $params['githubToken'] ) && is_string( $params['githubToken'] ) ? (string) $params['githubToken'] : null;
+        $clear_github_token = is_array( $params ) && ! empty( $params['clearGithubToken'] );
+
+        $result = ProSliders_Plugin_Updater::instance()->save_settings(
+            $enabled,
+            $manifest_url,
+            $source,
+            $github_repo,
+            $github_token,
+            $clear_github_token,
+            $fallback_enabled
+        );
         if ( is_wp_error( $result ) ) {
             return $result;
         }
@@ -1182,7 +1302,7 @@ ${
 
     public function rest_check_updater() {
         if ( ! $this->ensure_updater_loaded() ) {
-            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+            return new WP_Error( 'updater_disabled', 'The Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
         }
         $result = ProSliders_Plugin_Updater::instance()->force_check_now();
         $response = rest_ensure_response( $result );
@@ -1666,6 +1786,21 @@ class ProSliders_Dynamic_Generator {
           layout.mode === 'fullwidth' ||
           root.classList.contains('alignfull') ||
           root.classList.contains('ss-layout-fullwidth');
+    const rawForceAttr = (root.getAttribute('data-force-fullwidth') || '').trim();
+    const isForceFullWidth =
+      isFullWidth &&
+      (rawForceAttr === '1'
+        ? true
+        : rawForceAttr === '0'
+        ? false
+        : Boolean(layout.forceFullWidth));
+    const rawContainmentAttr = (root.getAttribute('data-breakout-containment') || '').trim();
+    const breakoutContainment =
+      rawContainmentAttr === 'force' || rawContainmentAttr === 'contain'
+        ? rawContainmentAttr
+        : layout.breakoutContainment === 'force'
+        ? 'force'
+        : 'contain';
     const rawThemeWidth = (root.getAttribute('data-theme-width') || '').trim();
     const safeThemeWidth = /^\\d+(?:\\.\\d+)?(?:px|rem|em|%)$/i.test(rawThemeWidth)
       ? rawThemeWidth
@@ -2315,41 +2450,188 @@ class ProSliders_Dynamic_Generator {
 
     startAutoplay();
 
-    const syncViewportWidth = function () {
-      if (!isFullWidth) return;
-      const vw = document.documentElement && document.documentElement.clientWidth;
-      if (vw && vw > 0) {
-        root.style.setProperty('--ps-vw', vw + 'px');
+    let isSyncingBreakout = false;
+
+    const clearBreakout = function () {
+      root.classList.remove('ps-breakout-active');
+      root.style.removeProperty('--ps-breakout-width');
+      root.style.removeProperty('--ps-breakout-offset');
+    };
+
+    const isInsideEditorCanvas = function (el) {
+      return Boolean(
+        el.closest &&
+          el.closest(
+            '.editor-styles-wrapper, .block-editor-block-list__layout, .ps-admin-wrap, .ps-live-preview-stage, .elementor-editor-active, .et-fb-root-ancestor, .fl-builder-edit, .brx-body'
+          )
+      );
+    };
+
+    const shouldContainInParent = function (el, vw) {
+      const columnClassRe = /(?:^|\\s)(?:sidebar|site-sidebar|widget-area|wp-block-column|kadence-column|kt-inside-inner-col|gb-grid-column|ct-sidebar|elementor-column|elementor-widget-wrap|et_pb_column|et_pb_sidebar|brxe-block|brxe-div|fl-col|fusion-layout-column|woocommerce-product-gallery|column|col-(?:xs|sm|md|lg|xl|1|2|3|4|5|6|7|8|9))(?:\\s|$|-)/i;
+      let node = el.parentElement;
+      while (node && node !== document.body && node !== document.documentElement) {
+        const rect = node.getBoundingClientRect();
+        const isNarrowerThanViewport = rect.width > 0 && rect.width < vw - 2;
+        if (isNarrowerThanViewport) {
+          const tag = (node.tagName || '').toUpperCase();
+          const cls = typeof node.className === 'string' ? node.className : '';
+          if (tag === 'ASIDE' || (columnClassRe.test(cls) && rect.width < vw * 0.88)) {
+            return true;
+          }
+          const cs = window.getComputedStyle(node);
+          const ox = cs.overflowX || cs.overflow || '';
+          if (ox === 'hidden' || ox === 'clip' || ox === 'scroll' || ox === 'auto') {
+            return true;
+          }
+          if (
+            (cs.transform && cs.transform !== 'none') ||
+            (cs.filter && cs.filter !== 'none') ||
+            (cs.contain && cs.contain.indexOf('layout') !== -1)
+          ) {
+            return true;
+          }
+          if (rect.width < vw * 0.78) {
+            const centerDelta = Math.abs((rect.left + rect.width / 2) - vw / 2);
+            if (centerDelta > 24) {
+              return true;
+            }
+          }
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const syncFullWidthBreakout = function () {
+      if (isSyncingBreakout) return;
+      isSyncingBreakout = true;
+      try {
+        clearBreakout();
+        if (!isForceFullWidth || isInsideEditorCanvas(root)) return;
+        const vw =
+          (document.documentElement && document.documentElement.clientWidth) ||
+          window.innerWidth ||
+          0;
+        if (!vw || vw <= 0) return;
+
+        const rect = root.getBoundingClientRect();
+        if (!rect || rect.width <= 0) return;
+
+        // Already flush edge-to-edge (e.g. native WordPress block theme .alignfull or page builder full-width section)
+        if (rect.width >= vw - 2 && Math.abs(rect.left) <= 2) {
+          return;
+        }
+
+        if (breakoutContainment === 'contain' && shouldContainInParent(root, vw)) {
+          return;
+        }
+
+        const dir = (
+          window.getComputedStyle(root).direction ||
+          (document.documentElement && document.documentElement.dir) ||
+          'ltr'
+        ).toLowerCase();
+        const offsetPx =
+          dir === 'rtl'
+            ? -Math.round(vw - rect.right)
+            : -Math.round(rect.left);
+
+        root.style.setProperty('--ps-breakout-width', vw + 'px');
+        root.style.setProperty('--ps-breakout-offset', offsetPx + 'px');
+        root.classList.add('ps-breakout-active');
+      } finally {
+        isSyncingBreakout = false;
       }
     };
-    syncViewportWidth();
+    syncFullWidthBreakout();
 
     renderSlide(0);
     renderStaticOverlay();
 
     let resizeTimer = null;
+    let lastMeasuredWidth = (root.getBoundingClientRect && root.getBoundingClientRect().width) || 0;
     const scheduleRefresh = function () {
-      syncViewportWidth();
+      if (isSyncingBreakout) return;
+      syncFullWidthBreakout();
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(refreshAllLayers, 60);
     };
     window.addEventListener('resize', scheduleRefresh, { passive: true });
     window.addEventListener('orientationchange', scheduleRefresh, { passive: true });
     if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(scheduleRefresh);
+      const ro = new ResizeObserver(function () {
+        if (isSyncingBreakout) return;
+        const nextW = (root.getBoundingClientRect && root.getBoundingClientRect().width) || 0;
+        const becameVisible = lastMeasuredWidth <= 0 && nextW > 0;
+        lastMeasuredWidth = nextW;
+        if (resizeTimer) window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(function () {
+          syncFullWidthBreakout();
+          refreshAllLayers();
+          if (becameVisible) {
+            syncViewportAndMediaState();
+          }
+        }, becameVisible ? 16 : 60);
+      });
       ro.observe(root);
+      if (root.parentElement && root.parentElement !== root) {
+        ro.observe(root.parentElement);
+      }
     }
   }
 
   function bootAll() {
-    document.querySelectorAll('.prosliders-root').forEach(initSlider);
+    document.querySelectorAll('.prosliders-root:not([data-ps-initialized="1"])').forEach(initSlider);
+  }
+
+  let mutationRaf = null;
+  function setupDynamicObserver() {
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    const mo = new MutationObserver(function (mutations) {
+      let foundNewSlider = false;
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const node = added[j];
+          if (!node || node.nodeType !== 1) continue;
+          if (
+            (node.matches && node.matches('.prosliders-root:not([data-ps-initialized="1"])')) ||
+            (node.querySelector && node.querySelector('.prosliders-root:not([data-ps-initialized="1"])'))
+          ) {
+            foundNewSlider = true;
+            break;
+          }
+        }
+        if (foundNewSlider) break;
+      }
+      if (!foundNewSlider || mutationRaf !== null) return;
+      mutationRaf = window.requestAnimationFrame(function () {
+        mutationRaf = null;
+        bootAll();
+      });
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
   }
 
   window.ProSlidersInit = bootAll;
+  document.addEventListener('prosliders:init', bootAll);
+  window.addEventListener('elementor/frontend/init', function () {
+    try {
+      if (window.elementorFrontend && window.elementorFrontend.hooks) {
+        window.elementorFrontend.hooks.addAction('frontend/element_ready/global', bootAll);
+      }
+    } catch (e) {}
+  });
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bootAll);
+    document.addEventListener('DOMContentLoaded', function () {
+      bootAll();
+      setupDynamicObserver();
+    });
   } else {
     bootAll();
+    setupDynamicObserver();
   }
 })();
 `;
@@ -2357,11 +2639,14 @@ class ProSliders_Dynamic_Generator {
   const frontendCss = `/*! ${config.pluginName} Frontend Stylesheet v${config.version} */
 .prosliders-root {
   position: relative;
+  display: block;
   box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
   height: var(--ss-height-desktop, 580px);
   overflow: hidden;
-  contain: layout style paint;
   border-radius: 0;
   background-color: #0f172a;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -2379,24 +2664,53 @@ class ProSliders_Dynamic_Generator {
   box-sizing: border-box;
 }
 
+.prosliders-root img,
+.prosliders-root video {
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+}
+
 .prosliders-root.alignwide {
-  max-width: 1280px;
+  max-width: var(--wp--style--global--wide-size, var(--ss-theme-wide-width, 1280px));
   margin-left: auto;
   margin-right: auto;
 }
 
-.prosliders-root.alignfull,
-.prosliders-root.ss-layout-fullwidth {
-  width: 100vw;
-  max-width: 100vw;
-  left: 50%;
-  right: 50%;
-  margin-left: -50vw;
-  margin-right: -50vw;
-  width: var(--ps-vw, 100vw);
-  max-width: var(--ps-vw, 100vw);
-  margin-left: calc(var(--ps-vw, 100vw) / -2);
-  margin-right: calc(var(--ps-vw, 100vw) / -2);
+.prosliders-root.ss-layout-fullwidth:not(.alignfull):not(.alignwide):not(.ps-breakout-active) {
+  width: 100%;
+  max-width: 100%;
+  left: auto;
+  right: auto;
+}
+
+.prosliders-root.alignfull:not(.ps-breakout-active):not(.ss-layout-boxed) {
+  width: auto;
+  max-width: none;
+  align-self: stretch;
+  left: auto;
+  right: auto;
+}
+
+.prosliders-root.ss-layout-boxed {
+  width: 100%;
+  max-width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.prosliders-root.ps-breakout-active,
+.prosliders-root.ss-layout-fullwidth.ps-breakout-active,
+.prosliders-root.alignfull.ps-breakout-active {
+  width: var(--ps-breakout-width, 100%);
+  max-width: var(--ps-breakout-width, 100%);
+  left: auto;
+  right: auto;
+  margin-inline-start: var(--ps-breakout-offset, 0px);
+  margin-inline-end: 0;
 }
 
 @media (max-width: 1024px) {
@@ -2411,7 +2725,17 @@ class ProSliders_Dynamic_Generator {
   .prosliders-root { height: min(var(--ss-height-mobile, 420px), 85svh); }
 }
 
-.ss-stage, .ss-slide {
+.prosliders-root .ss-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  contain: layout style paint;
+  background-size: cover;
+  background-position: center;
+  touch-action: pan-y;
+}
+
+.prosliders-root .ss-slide {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -2419,41 +2743,46 @@ class ProSliders_Dynamic_Generator {
   background-position: center;
 }
 
-.prosliders-root .ss-stage {
-  touch-action: pan-y;
-}
-
-.ss-media-wrap,
-.ss-media-inner {
+.prosliders-root .ss-media-wrap,
+.prosliders-root .ss-media-inner {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
 }
 
-.ss-media-el {
+.prosliders-root img.ss-media-el,
+.prosliders-root video.ss-media-el,
+.prosliders-root .ss-media-el {
   width: 100%;
   height: 100%;
+  max-width: none;
+  max-height: none;
   object-fit: cover;
   display: block;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  padding: 0;
   pointer-events: none;
 }
 
-.ss-scrim {
+.prosliders-root .ss-scrim {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
 }
 
-.ss-overlay-backdrop {
+.prosliders-root .ss-overlay-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 12;
 }
 
-.ss-content-box {
+.prosliders-root .ss-content-box {
   position: relative;
   width: 100%;
   height: 100%;
@@ -2467,18 +2796,18 @@ class ProSliders_Dynamic_Generator {
   max-width: var(--ss-content-max-width, 1200px);
 }
 
-.ss-static-overlay {
+.prosliders-root .ss-static-overlay {
   position: absolute;
   inset: 0;
   z-index: 15;
   pointer-events: none;
 }
 
-.ss-static-overlay .ss-content-box {
+.prosliders-root .ss-static-overlay .ss-content-box {
   pointer-events: none;
 }
 
-.ss-static-overlay .ss-layer {
+.prosliders-root .ss-static-overlay .ss-layer {
   pointer-events: auto;
 }
 
@@ -2489,10 +2818,23 @@ class ProSliders_Dynamic_Generator {
   box-sizing: border-box;
   overflow-wrap: break-word;
   word-break: break-word;
+  float: none;
+  clear: none;
+  text-indent: 0;
+  list-style: none;
   font-style: normal;
   text-transform: none;
   letter-spacing: normal;
   animation-fill-mode: both;
+}
+
+.prosliders-root .ss-layer img,
+.prosliders-root .ss-layer video {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .prosliders-root a.ss-layer {
@@ -2501,8 +2843,15 @@ class ProSliders_Dynamic_Generator {
   justify-content: center;
   min-height: 40px;
   text-decoration: none;
+  box-shadow: none;
   cursor: pointer;
   transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.prosliders-root a.ss-layer:hover,
+.prosliders-root a.ss-layer:focus,
+.prosliders-root a.ss-layer:visited {
+  text-decoration: none;
 }
 
 .prosliders-root a.ss-layer:hover {
@@ -2554,6 +2903,7 @@ class ProSliders_Dynamic_Generator {
 @keyframes ssTransParallaxInPrev { from { transform: translate3d(-100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
 @keyframes ssTransParallaxOutPrev { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
 
+.prosliders-root button.ss-arrow,
 .prosliders-root .ss-arrow {
   position: absolute;
   top: 50%;
@@ -2565,6 +2915,7 @@ class ProSliders_Dynamic_Generator {
   min-height: 0;
   margin: 0;
   padding: 0;
+  float: none;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
   background: rgba(15, 23, 42, 0.65);
@@ -2574,20 +2925,28 @@ class ProSliders_Dynamic_Generator {
   font-size: 24px;
   font-weight: 400;
   line-height: 1;
+  text-shadow: none;
   text-transform: none;
+  letter-spacing: 0;
+  appearance: none;
+  -webkit-appearance: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
+.prosliders-root button.ss-arrow:hover,
+.prosliders-root button.ss-arrow:active,
 .prosliders-root .ss-arrow:hover {
   background: rgba(15, 23, 42, 0.88);
   color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.36);
 }
-.ss-prev { left: 16px; }
-.ss-next { right: 16px; }
+.prosliders-root .ss-prev { left: 16px; }
+.prosliders-root .ss-next { right: 16px; }
 
 @media (max-width: 640px) {
+  .prosliders-root button.ss-arrow,
   .prosliders-root .ss-arrow {
     top: auto;
     bottom: 12px;
@@ -2596,11 +2955,11 @@ class ProSliders_Dynamic_Generator {
     height: 42px;
     font-size: 22px;
   }
-  .ss-prev { left: 12px; }
-  .ss-next { right: 12px; }
+  .prosliders-root .ss-prev { left: 12px; }
+  .prosliders-root .ss-next { right: 12px; }
 }
 
-.ss-dots {
+.prosliders-root .ss-dots {
   position: absolute;
   left: 50%;
   bottom: 16px;
@@ -2609,11 +2968,14 @@ class ProSliders_Dynamic_Generator {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin: 0;
   padding: 6px 12px;
+  list-style: none;
   border-radius: 9999px;
   background: rgba(15, 23, 42, 0.55);
 }
 
+.prosliders-root button.ss-dot,
 .prosliders-root .ss-dot {
   position: relative;
   width: 9px;
@@ -2622,13 +2984,23 @@ class ProSliders_Dynamic_Generator {
   min-height: 0;
   margin: 0;
   padding: 0;
+  float: none;
   border: 0;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.45);
   background-image: none;
   box-shadow: none;
+  text-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.prosliders-root button.ss-dot:hover,
+.prosliders-root button.ss-dot:active {
+  background: rgba(255, 255, 255, 0.8);
+  border: 0;
 }
 
 .prosliders-root .ss-dot::after {
@@ -2637,6 +3009,7 @@ class ProSliders_Dynamic_Generator {
   inset: -10px;
 }
 
+.prosliders-root button.ss-dot.is-active,
 .prosliders-root .ss-dot.is-active {
   background: #ffffff;
   transform: scale(1.2);
@@ -2673,6 +3046,24 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Added GitHub Releases as a native WordPress plugin update source alongside Google Drive: configure either Google Drive or GitHub Releases (owner/repo) in ProSliders Studio or WordPress Admin -> ${config.pluginName} -> Updates, with automatic Update URI, Check for updates links, Enable auto-updates support, and View version details changelog modals.
+* Works out of the box for public GitHub repositories with zero authentication, and supports private repositories via a WordPress-side read-only token (saved in WP Admin or defined as PROSLIDERS_GITHUB_TOKEN in wp-config.php, never exported in plugin ZIPs or returned in browser API responses).
+* Enforces strict HTTPS GitHub host allowlisting, prevents token forwarding across object-storage redirects, normalizes GitHub release ZIP/zipball folder names during extraction, and verifies SHA-256 digests whenever provided by the GitHub release asset or release notes.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.9.6 =
+* Upgraded the Gutenberg ProSliders block (prosliders/slider) to Block API v3 (apiVersion: 3) for full WordPress 6.7+ iframe Site Editor compatibility and native get_block_wrapper_attributes() support, enabling core Margin (Top/Bottom), HTML Anchor, and Additional CSS Class(es) controls.
+* Bound prosliders-frontend as the block's native style and view_script handles on init so sliders placed inside FSE templates, template parts, synced patterns, widgets, archives, and theme hooks load CSS in <head> with zero FOUC, and fixed LCP preload detection for blocks referencing slider IDs.
+* Hardened frontend and block editor CSS isolation against popular block, master, classic, and builder themes (Twenty Twenty-Four/Five, Astra, Kadence, GeneratePress, Blocksy, OceanWP, Storefront, Avada, Elementor, Divi, Bricks): prefixed all internal selectors, neutralized theme img/video/button/link resets, switched .alignwide to theme-native wideSize, moved CSS contain onto .ss-stage, and added CSS Flex/Grid min-width safety.
+* Added automatic hidden-tab/accordion/modal ResizeObserver recovery, a frame-throttled MutationObserver for dynamically injected sliders, Elementor frontend preview hooks, and expanded theme/builder column containment heuristics.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.9.5 =
+* Fixed full-width sliders getting pushed off-screen in WordPress block themes (.alignfull conflicts), sidebars, multi-column layouts, page builders (Elementor, Divi, Bricks), and mobile/tablet viewports by removing the legacy 100vw / left: 50% / -50vw CSS breakout hack in favor of clean, container-respecting defaults.
+* Added an optional "Force Full-Width Breakout" toggle with a precision measured-offset runtime (LTR & RTL safe, zero scrollbar overflow, automatic native full-bleed detection) plus two containment modes: "Stay Inside Container" (guards sidebars, columns, and clipped containers) and "Force Edge-to-Edge" (always span viewport width)—mirrored across ProSliders Studio, WordPress Admin Builder, Gutenberg Block Inspector, and shortcode attributes (force_fullwidth, breakout_mode).
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.9.4 =
 * Added one-click "Check for updates" links directly on the ${config.pluginName} row in WordPress Plugins -> Installed Plugins (both under the plugin title next to Deactivate and under the description next to Version/View details), backed by a nonce-protected admin-post handler and native dismissible WordPress status notices.
 * Added an "Open ${config.pluginName}" quick link next to Deactivate on Plugins -> Installed Plugins for site administrators.
 * Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
@@ -2875,7 +3266,7 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
     files.push({
       path: `${slug}/includes/class-plugin-updater.php`,
       language: 'php',
-      description: 'Native WordPress 6.7+ Google Drive auto-updater with Update URI, Auto-Updates support, and SHA-256 package verification',
+      description: 'Native WordPress 6.7+ Google Drive & GitHub Releases auto-updater with Update URI, Auto-Updates support, and SHA-256 package verification',
       content: updaterPhp,
       rawSizeBytes: updaterPhp.length,
     });

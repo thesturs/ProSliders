@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.9.4';
-export const WP_PLUGIN_VERSION = '1.9.4';
+export const APP_VERSION = '1.9.8';
+export const WP_PLUGIN_VERSION = '1.9.7';
 export const WP_TESTED_UP_TO = '6.7';
 export const WP_REQUIRES_PHP = '8.0';
 
@@ -11,18 +11,26 @@ export type SliderLayoutMode = 'boxed' | 'fullwidth';
 
 export type ContentWidthMode = 'theme' | 'custom';
 
+export type BreakoutContainmentMode = 'contain' | 'force';
+
 export interface SliderLayoutConfig {
   mode: SliderLayoutMode;
   contentWidthMode: ContentWidthMode;
   contentMaxWidth: number;
   showSafeAreaGuides: boolean;
+  /** Opt-in measured viewport breakout for classic boxed themes (default false = safe container / native WP alignfull). */
+  forceFullWidth?: boolean;
+  /** Behavior when forceFullWidth is enabled inside columns, sidebars, or clipped containers. */
+  breakoutContainment?: BreakoutContainmentMode;
 }
 
-export const DEFAULT_SLIDER_LAYOUT: SliderLayoutConfig = {
+export const DEFAULT_SLIDER_LAYOUT: Required<SliderLayoutConfig> = {
   mode: 'boxed',
   contentWidthMode: 'theme',
   contentMaxWidth: 1200,
   showSafeAreaGuides: true,
+  forceFullWidth: false,
+  breakoutContainment: 'contain',
 };
 
 export type SlideTransitionType = 'slide' | 'fade' | 'zoom' | 'parallax-slide';

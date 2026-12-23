@@ -68,7 +68,7 @@ export function clampContentMaxWidth(px: number): number {
 
 export function resolveSliderLayout(
   project: Pick<SliderProject, 'layout' | 'width'>
-): SliderLayoutConfig {
+): Required<SliderLayoutConfig> {
   const raw = project.layout;
   return {
     mode: raw?.mode === 'fullwidth' ? 'fullwidth' : 'boxed',
@@ -77,6 +77,8 @@ export function resolveSliderLayout(
       raw?.contentMaxWidth ?? project.width ?? DEFAULT_SLIDER_LAYOUT.contentMaxWidth
     ),
     showSafeAreaGuides: raw?.showSafeAreaGuides ?? DEFAULT_SLIDER_LAYOUT.showSafeAreaGuides,
+    forceFullWidth: Boolean(raw?.forceFullWidth),
+    breakoutContainment: raw?.breakoutContainment === 'force' ? 'force' : 'contain',
   };
 }
 

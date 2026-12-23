@@ -106,7 +106,7 @@ function compressCssSegment(seg: string): string {
     .replace(/;}/g, '}')
     .replace(/\(\s+/g, '(')
     .replace(/\s+\)/g, ')')
-    .replace(/(\b(?:and|or|not))\(/gi, '$1 (')
+    .replace(/(?<!:)(\b(?:and|or|not))\(/gi, '$1 (')
     .replace(/!important/gi, '!important');
 }
 

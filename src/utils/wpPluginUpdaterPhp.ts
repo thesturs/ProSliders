@@ -16,7 +16,7 @@ export function generateWordPressPluginUpdaterPhp(
 
   return `<?php
 /**
- * ProSliders Native WordPress Plugin Auto-Updater (Google Drive Manifest + SHA-256)
+ * ProSliders Native WordPress Plugin Auto-Updater (Google Drive Manifest & GitHub Releases with Optional Automatic Fallback)
  * Loaded in Admin, WP-Cron, REST, and WP-CLI contexts only (zero frontend cost).
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -51,6 +51,18 @@ final class ProSliders_Plugin_Updater {
             add_action( 'admin_notices', array( $this, 'render_manual_check_notice' ) );
             add_action( 'network_admin_notices', array( $this, 'render_manual_check_notice' ) );
         }
+    }
+
+    public static function normalize_source( $source ) {
+        return 'github' === strtolower( trim( (string) $source ) ) ? 'github' : 'google-drive';
+    }
+
+    public static function get_secondary_source( $source ) {
+        return 'github' === self::normalize_source( $source ) ? 'google-drive' : 'github';
+    }
+
+    public static function get_source_label( $source ) {
+        return 'github' === self::normalize_source( $source ) ? 'GitHub Releases' : 'Google Drive';
     }
 
     public function get_manual_check_url() {
@@ -94,6 +106,27 @@ final class ProSliders_Plugin_Updater {
         return $plugin_meta;
     }
 
+    private function is_source_configured( $settings, $source_override = null ) {
+        $source = null !== $source_override
+            ? self::normalize_source( $source_override )
+            : self::normalize_source( isset( $settings['source'] ) ? $settings['source'] : 'google-drive' );
+        if ( 'github' === $source ) {
+            return '' !== trim( (string) ( isset( $settings['githubRepo'] ) ? $settings['githubRepo'] : '' ) );
+        }
+        return '' !== trim( (string) ( isset( $settings['manifestUrl'] ) ? $settings['manifestUrl'] : '' ) );
+    }
+
+    private function has_any_configured_source( $settings ) {
+        $primary = self::normalize_source( isset( $settings['source'] ) ? $settings['source'] : 'google-drive' );
+        if ( $this->is_source_configured( $settings, $primary ) ) {
+            return true;
+        }
+        if ( ! empty( $settings['fallbackEnabled'] ) ) {
+            return $this->is_source_configured( $settings, self::get_secondary_source( $primary ) );
+        }
+        return false;
+    }
+
     public function handle_manual_check_request() {
         if ( ! current_user_can( 'update_plugins' ) ) {
             wp_die( esc_html__( 'You do not have permission to check for plugin updates.', '${safeSlug}' ), 403 );
@@ -104,19 +137,30 @@ final class ProSliders_Plugin_Updater {
         $redirect_base = $is_network ? network_admin_url( 'plugins.php' ) : admin_url( 'plugins.php' );
 
         $settings = $this->get_settings();
-        $manifest_url = trim( (string) $settings['manifestUrl'] );
+        $source = self::normalize_source( $settings['source'] );
+
         $notice = array(
             'status'           => 'up-to-date',
+            'source'           => $source,
+            'usedFallback'     => false,
             'installedVersion' => PROSLIDERS_VERSION,
             'remoteVersion'    => '',
             'message'          => '',
         );
 
-        if ( empty( $settings['enabled'] ) || '' === $manifest_url ) {
+        if ( empty( $settings['enabled'] ) || ! $this->has_any_configured_source( $settings ) ) {
             $notice['status'] = 'unconfigured';
-            $notice['message'] = 'Google Drive auto-updates are not configured yet. Open ${pluginName} -> Updates to link your Google Drive manifest URL.';
+            $notice['message'] = 'github' === $source
+                ? 'GitHub Releases auto-updates are not configured yet. Open ${pluginName} -> Updates to enter your GitHub repository (owner/repo).'
+                : 'Google Drive auto-updates are not configured yet. Open ${pluginName} -> Updates to link your Google Drive manifest URL.';
         } else {
             $payload = $this->force_check_now();
+            $active_source = ! empty( $payload['activeSource'] ) ? self::normalize_source( $payload['activeSource'] ) : $source;
+            $used_fallback = ! empty( $payload['usedFallback'] );
+            $notice['source'] = $active_source;
+            $notice['usedFallback'] = $used_fallback;
+            $source_label = self::get_source_label( $active_source ) . ( $used_fallback ? ' (automatic fallback)' : '' );
+
             if ( ! empty( $payload['updateAvailable'] ) ) {
                 $notice['status'] = 'update-available';
                 $notice['remoteVersion'] = ! empty( $payload['remoteVersion'] ) ? (string) $payload['remoteVersion'] : '';
@@ -126,6 +170,11 @@ final class ProSliders_Plugin_Updater {
             } else {
                 $notice['status'] = 'up-to-date';
                 $notice['remoteVersion'] = ! empty( $payload['remoteVersion'] ) ? (string) $payload['remoteVersion'] : PROSLIDERS_VERSION;
+                $notice['message'] = sprintf(
+                    '${pluginName} v%s is up to date with %s.',
+                    PROSLIDERS_VERSION,
+                    $source_label
+                );
             }
         }
 
@@ -155,6 +204,9 @@ final class ProSliders_Plugin_Updater {
         delete_transient( $transient_key );
 
         $status = (string) $notice['status'];
+        $used_fallback = ! empty( $notice['usedFallback'] );
+        $source_label = self::get_source_label( isset( $notice['source'] ) ? $notice['source'] : 'google-drive' )
+            . ( $used_fallback ? ' (automatic fallback)' : '' );
         $css_class = 'notice-info';
         $text = '';
         $show_admin_link = false;
@@ -163,26 +215,26 @@ final class ProSliders_Plugin_Updater {
             $css_class = 'notice-info';
             $remote_ver = ! empty( $notice['remoteVersion'] ) ? (string) $notice['remoteVersion'] : 'a newer version';
             $text = sprintf(
-                '${pluginName} v%s is available from Google Drive. Use Update now below to install.',
-                $remote_ver
+                '${pluginName} v%s is available from %s. Use Update now below to install.',
+                $remote_ver,
+                $source_label
             );
         } elseif ( 'up-to-date' === $status ) {
             $css_class = 'notice-success';
-            $text = sprintf(
-                '${pluginName} v%s is up to date with your Google Drive release feed.',
-                PROSLIDERS_VERSION
-            );
+            $text = ! empty( $notice['message'] )
+                ? (string) $notice['message']
+                : sprintf( '${pluginName} v%s is up to date with %s.', PROSLIDERS_VERSION, $source_label );
         } elseif ( 'unconfigured' === $status ) {
             $css_class = 'notice-warning';
             $text = ! empty( $notice['message'] )
                 ? (string) $notice['message']
-                : 'Google Drive auto-updates are not configured yet.';
+                : 'Auto-updates are not configured yet.';
             $show_admin_link = current_user_can( 'manage_options' );
         } else {
             $css_class = 'notice-error';
             $text = ! empty( $notice['message'] )
                 ? (string) $notice['message']
-                : 'Could not check Google Drive for updates.';
+                : sprintf( 'Could not check %s for updates.', $source_label );
             $show_admin_link = current_user_can( 'manage_options' );
         }
 
@@ -213,6 +265,105 @@ final class ProSliders_Plugin_Updater {
             'docs.google.com',
         );
         return in_array( $host, $allowed_hosts, true );
+    }
+
+    public static function is_trusted_github_url( $url ) {
+        $url = trim( (string) $url );
+        if ( '' === $url ) {
+            return false;
+        }
+        $parts = wp_parse_url( $url );
+        if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+            return false;
+        }
+        if ( 'https' !== strtolower( (string) $parts['scheme'] ) ) {
+            return false;
+        }
+        $host = strtolower( (string) $parts['host'] );
+        $allowed_hosts = array(
+            'api.github.com',
+            'github.com',
+            'objects.githubusercontent.com',
+            'release-assets.githubusercontent.com',
+            'codeload.github.com',
+        );
+        return in_array( $host, $allowed_hosts, true );
+    }
+
+    public static function normalize_github_repo( $raw ) {
+        $trimmed = trim( (string) $raw );
+        if ( '' === $trimmed ) {
+            return '';
+        }
+
+        $owner = '';
+        $repo = '';
+
+        if ( preg_match( '/^[a-zA-Z][a-zA-Z0-9+.-]*:\\/\\//', $trimmed ) ) {
+            $parts = wp_parse_url( $trimmed );
+            if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+                return new WP_Error(
+                    'invalid_github_repo',
+                    'Enter a valid GitHub repository (owner/repo) or HTTPS github.com URL.',
+                    array( 'status' => 400 )
+                );
+            }
+            if ( 'https' !== strtolower( (string) $parts['scheme'] ) ) {
+                return new WP_Error(
+                    'invalid_github_repo',
+                    'GitHub repository URLs must use HTTPS (https://github.com/owner/repo).',
+                    array( 'status' => 400 )
+                );
+            }
+            $host = strtolower( (string) $parts['host'] );
+            if ( 'github.com' !== $host && 'www.github.com' !== $host ) {
+                return new WP_Error(
+                    'invalid_github_repo',
+                    'Only github.com repository URLs or owner/repo identifiers are allowed.',
+                    array( 'status' => 400 )
+                );
+            }
+            $path = isset( $parts['path'] ) ? trim( (string) $parts['path'], '/' ) : '';
+            $segments = '' !== $path ? explode( '/', $path ) : array();
+            if ( count( $segments ) < 2 ) {
+                return new WP_Error(
+                    'invalid_github_repo',
+                    'Include both owner and repository name (e.g. https://github.com/owner/repo).',
+                    array( 'status' => 400 )
+                );
+            }
+            $owner = (string) $segments[0];
+            $repo = preg_replace( '/\\.git$/i', '', (string) $segments[1] );
+        } else {
+            $cleaned = trim( $trimmed, '/' );
+            $cleaned = preg_replace( '/^(?:www\\.)?github\\.com\\//i', '', $cleaned );
+            $segments = '' !== $cleaned ? explode( '/', $cleaned ) : array();
+            if ( count( $segments ) < 2 ) {
+                return new WP_Error(
+                    'invalid_github_repo',
+                    'Use owner/repo format (for example, acme/prosliders) or paste a github.com URL.',
+                    array( 'status' => 400 )
+                );
+            }
+            $owner = (string) $segments[0];
+            $repo = preg_replace( '/\\.git$/i', '', (string) $segments[1] );
+        }
+
+        if (
+            ! preg_match( '/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/', $owner ) ||
+            ! preg_match( '/^[a-zA-Z0-9._-]{1,100}$/', $repo ) ||
+            '.' === $repo ||
+            '..' === $repo ||
+            false !== strpos( $repo, '..' )
+        ) {
+            return new WP_Error(
+                'invalid_github_repo',
+                'Invalid GitHub owner or repository name. Use owner/repo format.',
+                array( 'status' => 400 )
+            );
+        }
+
+        return $owner . '/' . $repo;
     }
 
     public static function normalize_drive_manifest_url( $url ) {
@@ -280,7 +431,35 @@ final class ProSliders_Plugin_Updater {
         return 'https://drive.google.com/uc?export=download&id=' . rawurlencode( $file_id );
     }
 
+    private function get_github_token( $settings = null ) {
+        if ( defined( 'PROSLIDERS_GITHUB_TOKEN' ) && is_string( PROSLIDERS_GITHUB_TOKEN ) ) {
+            $const_token = trim( PROSLIDERS_GITHUB_TOKEN );
+            if ( '' !== $const_token && ! preg_match( '/[\\r\\n]/', $const_token ) ) {
+                return $const_token;
+            }
+        }
+        if ( is_array( $settings ) && ! empty( $settings['githubToken'] ) && is_string( $settings['githubToken'] ) ) {
+            $opt_token = trim( $settings['githubToken'] );
+            if ( '' !== $opt_token && ! preg_match( '/[\\r\\n]/', $opt_token ) ) {
+                return $opt_token;
+            }
+        }
+        return '';
+    }
+
+    private function has_github_token_constant() {
+        return defined( 'PROSLIDERS_GITHUB_TOKEN' ) && is_string( PROSLIDERS_GITHUB_TOKEN ) && '' !== trim( PROSLIDERS_GITHUB_TOKEN );
+    }
+
     public function get_settings() {
+        $baked_source = defined( 'PROSLIDERS_DEFAULT_UPDATE_SOURCE' )
+            ? self::normalize_source( PROSLIDERS_DEFAULT_UPDATE_SOURCE )
+            : 'google-drive';
+
+        $baked_fallback = defined( 'PROSLIDERS_DEFAULT_UPDATE_FALLBACK' )
+            ? (bool) PROSLIDERS_DEFAULT_UPDATE_FALLBACK
+            : false;
+
         $baked_default = defined( 'PROSLIDERS_DEFAULT_UPDATE_URL' ) ? trim( (string) PROSLIDERS_DEFAULT_UPDATE_URL ) : '';
         if ( '' !== $baked_default ) {
             $normalized_default = self::normalize_drive_manifest_url( $baked_default );
@@ -289,18 +468,36 @@ final class ProSliders_Plugin_Updater {
             }
         }
 
+        $baked_github_repo = defined( 'PROSLIDERS_DEFAULT_GITHUB_REPO' ) ? trim( (string) PROSLIDERS_DEFAULT_GITHUB_REPO ) : '';
+        if ( '' !== $baked_github_repo ) {
+            $normalized_repo = self::normalize_github_repo( $baked_github_repo );
+            if ( is_string( $normalized_repo ) ) {
+                $baked_github_repo = $normalized_repo;
+            } else {
+                $baked_github_repo = '';
+            }
+        }
+
         $defaults = array(
-            'enabled'         => true,
-            'manifestUrl'     => $baked_default,
-            'lastDefaultUrl'  => $baked_default,
-            'lastCheckedAt'   => '',
-            'lastStatus'      => 'idle',
-            'lastError'       => '',
-            'remoteVersion'   => '',
-            'remoteBuildId'   => '',
-            'remoteSha256'    => '',
-            'remoteUpdatedAt' => '',
-            'remoteChangelog' => '',
+            'enabled'               => true,
+            'source'                => $baked_source,
+            'fallbackEnabled'       => $baked_fallback,
+            'activeSource'          => $baked_source,
+            'usedFallback'          => false,
+            'manifestUrl'           => $baked_default,
+            'githubRepo'            => $baked_github_repo,
+            'githubToken'           => '',
+            'lastDefaultSource'     => $baked_source,
+            'lastDefaultUrl'        => $baked_default,
+            'lastDefaultGithubRepo' => $baked_github_repo,
+            'lastCheckedAt'         => '',
+            'lastStatus'            => 'idle',
+            'lastError'             => '',
+            'remoteVersion'         => '',
+            'remoteBuildId'         => '',
+            'remoteSha256'          => '',
+            'remoteUpdatedAt'       => '',
+            'remoteChangelog'       => '',
         );
 
         $stored = get_option( PROSLIDERS_UPDATER_OPTION_KEY, null );
@@ -310,6 +507,12 @@ final class ProSliders_Plugin_Updater {
 
         $merged = array_merge( $defaults, $stored );
         $merged['enabled'] = ! empty( $merged['enabled'] );
+        $merged['source'] = self::normalize_source( isset( $merged['source'] ) ? $merged['source'] : $baked_source );
+        $merged['fallbackEnabled'] = ! empty( $merged['fallbackEnabled'] );
+        $merged['activeSource'] = self::normalize_source( isset( $merged['activeSource'] ) ? $merged['activeSource'] : $merged['source'] );
+        $merged['usedFallback'] = ! empty( $merged['usedFallback'] );
+
+        $dirty = false;
         $prev_default = isset( $stored['lastDefaultUrl'] ) ? trim( (string) $stored['lastDefaultUrl'] ) : '';
         $has_new_baked_url = '' !== $baked_default && $baked_default !== $prev_default;
 
@@ -319,18 +522,55 @@ final class ProSliders_Plugin_Updater {
                 $merged['manifestUrl'] = $baked_default;
                 $merged['lastDefaultUrl'] = $baked_default;
                 $merged['userClearedUrl'] = false;
-                update_option( PROSLIDERS_UPDATER_OPTION_KEY, $merged, false );
+                $dirty = true;
             }
         } elseif ( $has_new_baked_url && trim( (string) $merged['manifestUrl'] ) === $prev_default ) {
             $merged['manifestUrl'] = $baked_default;
             $merged['lastDefaultUrl'] = $baked_default;
+            $dirty = true;
+        }
+
+        $prev_default_repo = isset( $stored['lastDefaultGithubRepo'] ) ? trim( (string) $stored['lastDefaultGithubRepo'] ) : '';
+        $has_new_baked_repo = '' !== $baked_github_repo && $baked_github_repo !== $prev_default_repo;
+
+        // Auto-adopt baked-in GitHub repository when upgrading from an unlinked build.
+        if ( '' === trim( (string) $merged['githubRepo'] ) && '' !== $baked_github_repo ) {
+            if ( empty( $stored['userClearedGithubRepo'] ) || $has_new_baked_repo ) {
+                $merged['githubRepo'] = $baked_github_repo;
+                $merged['lastDefaultGithubRepo'] = $baked_github_repo;
+                $merged['userClearedGithubRepo'] = false;
+                $dirty = true;
+            }
+        } elseif ( $has_new_baked_repo && trim( (string) $merged['githubRepo'] ) === $prev_default_repo ) {
+            $merged['githubRepo'] = $baked_github_repo;
+            $merged['lastDefaultGithubRepo'] = $baked_github_repo;
+            $dirty = true;
+        }
+
+        // If the stored option had no explicit source yet and the newly upgraded ZIP targets GitHub, adopt it.
+        if ( ! isset( $stored['source'] ) && 'github' === $baked_source && '' !== $baked_github_repo && '' === trim( (string) $merged['manifestUrl'] ) ) {
+            $merged['source'] = 'github';
+            $merged['activeSource'] = 'github';
+            $merged['lastDefaultSource'] = 'github';
+            $dirty = true;
+        }
+
+        if ( $dirty ) {
             update_option( PROSLIDERS_UPDATER_OPTION_KEY, $merged, false );
         }
 
         return $merged;
     }
 
-    public function save_settings( $enabled, $manifest_url ) {
+    public function save_settings( $enabled, $manifest_url, $source = null, $github_repo = null, $github_token = null, $clear_github_token = false, $fallback_enabled = null ) {
+        $settings = $this->get_settings();
+        $next_source = null !== $source
+            ? self::normalize_source( $source )
+            : self::normalize_source( $settings['source'] );
+        $next_fallback = null !== $fallback_enabled
+            ? (bool) $fallback_enabled
+            : ! empty( $settings['fallbackEnabled'] );
+
         $raw_input = trim( (string) $manifest_url );
         $normalized_url = '';
         $was_converted = false;
@@ -338,25 +578,72 @@ final class ProSliders_Plugin_Updater {
         if ( '' !== $raw_input ) {
             $normalized = self::normalize_drive_manifest_url( $raw_input );
             if ( is_wp_error( $normalized ) ) {
-                return $normalized;
+                if ( 'google-drive' === $next_source || $next_fallback ) {
+                    return $normalized;
+                }
+                $normalized_url = (string) $settings['manifestUrl'];
+            } else {
+                $normalized_url = $normalized;
+                $was_converted = ( $normalized_url !== $raw_input );
             }
-            $normalized_url = $normalized;
-            $was_converted = ( $normalized_url !== $raw_input );
+        }
+
+        $normalized_repo = (string) $settings['githubRepo'];
+        $repo_was_converted = false;
+        if ( null !== $github_repo ) {
+            $raw_repo = trim( (string) $github_repo );
+            if ( '' === $raw_repo ) {
+                $normalized_repo = '';
+            } else {
+                $parsed_repo = self::normalize_github_repo( $raw_repo );
+                if ( is_wp_error( $parsed_repo ) ) {
+                    if ( 'github' === $next_source || $next_fallback ) {
+                        return $parsed_repo;
+                    }
+                } else {
+                    $normalized_repo = $parsed_repo;
+                    $repo_was_converted = ( $normalized_repo !== $raw_repo );
+                }
+            }
+        }
+
+        if ( ! empty( $clear_github_token ) ) {
+            $settings['githubToken'] = '';
+        } elseif ( is_string( $github_token ) && '' !== trim( $github_token ) ) {
+            $clean_token = trim( $github_token );
+            if ( preg_match( '/[\\r\\n]/', $clean_token ) || strlen( $clean_token ) > 256 ) {
+                return new WP_Error(
+                    'invalid_github_token',
+                    'GitHub access token format is invalid.',
+                    array( 'status' => 400 )
+                );
+            }
+            $settings['githubToken'] = $clean_token;
         }
 
         $baked_default = defined( 'PROSLIDERS_DEFAULT_UPDATE_URL' ) ? trim( (string) PROSLIDERS_DEFAULT_UPDATE_URL ) : '';
-        $settings = $this->get_settings();
+        $baked_repo = defined( 'PROSLIDERS_DEFAULT_GITHUB_REPO' ) ? trim( (string) PROSLIDERS_DEFAULT_GITHUB_REPO ) : '';
+        $baked_source = defined( 'PROSLIDERS_DEFAULT_UPDATE_SOURCE' ) ? self::normalize_source( PROSLIDERS_DEFAULT_UPDATE_SOURCE ) : 'google-drive';
+
         $settings['enabled'] = (bool) $enabled;
+        $settings['source'] = $next_source;
+        $settings['fallbackEnabled'] = $next_fallback;
+        $settings['activeSource'] = $next_source;
+        $settings['usedFallback'] = false;
         $settings['manifestUrl'] = $normalized_url;
+        $settings['githubRepo'] = $normalized_repo;
+        $settings['lastDefaultSource'] = $baked_source;
         $settings['lastDefaultUrl'] = $baked_default;
+        $settings['lastDefaultGithubRepo'] = $baked_repo;
         $settings['userClearedUrl'] = '' === $normalized_url;
+        $settings['userClearedGithubRepo'] = '' === $normalized_repo;
         $settings['lastError'] = '';
 
         update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
         $this->clear_cache();
 
         $payload = $this->get_status_payload();
-        $payload['wasConverted'] = $was_converted;
+        $payload['wasConverted'] = ( 'github' === $next_source ) ? $repo_was_converted : $was_converted;
         return $payload;
     }
 
@@ -378,18 +665,45 @@ final class ProSliders_Plugin_Updater {
         return false;
     }
 
+    private function cache_matches_settings( $cached, $settings ) {
+        if ( ! is_array( $cached ) || empty( $cached['version'] ) ) {
+            return false;
+        }
+        $cached_source = ! empty( $cached['source'] ) ? self::normalize_source( $cached['source'] ) : 'google-drive';
+        $primary = self::normalize_source( $settings['source'] );
+        $secondary = self::get_secondary_source( $primary );
+
+        if ( $cached_source !== $primary ) {
+            if ( empty( $settings['fallbackEnabled'] ) || $cached_source !== $secondary ) {
+                return false;
+            }
+        }
+
+        $expected_target = ( 'github' === $cached_source )
+            ? trim( (string) $settings['githubRepo'] )
+            : trim( (string) $settings['manifestUrl'] );
+        if ( ! empty( $cached['target'] ) && '' !== $expected_target && $expected_target !== (string) $cached['target'] ) {
+            return false;
+        }
+        return true;
+    }
+
+    private function fetch_from_source( $source, $settings ) {
+        if ( 'github' === self::normalize_source( $source ) ) {
+            return $this->fetch_github_release( $settings );
+        }
+        return $this->fetch_drive_manifest( $settings );
+    }
+
     public function fetch_remote_manifest( $force = false ) {
         $settings = $this->get_settings();
-        if ( empty( $settings['enabled'] ) || '' === trim( (string) $settings['manifestUrl'] ) ) {
-            return null;
-        }
-        if ( ! self::is_trusted_drive_url( $settings['manifestUrl'] ) ) {
+        if ( empty( $settings['enabled'] ) || ! $this->has_any_configured_source( $settings ) ) {
             return null;
         }
 
         if ( ! $force ) {
             $cached = get_site_transient( self::TRANSIENT_KEY );
-            if ( is_array( $cached ) && isset( $cached['version'] ) ) {
+            if ( $this->cache_matches_settings( $cached, $settings ) ) {
                 return $cached;
             }
             if ( 'error' === $cached ) {
@@ -397,95 +711,77 @@ final class ProSliders_Plugin_Updater {
             }
         }
 
-        $response = wp_remote_get(
-            $settings['manifestUrl'],
-            array(
-                'timeout'     => 15,
-                'redirection' => 5,
-                'headers'     => array(
-                    'Accept' => 'application/json',
-                ),
-            )
-        );
+        $primary = self::normalize_source( $settings['source'] );
+        $secondary = self::get_secondary_source( $primary );
+        $primary_configured = $this->is_source_configured( $settings, $primary );
+        $fallback_ready = ! empty( $settings['fallbackEnabled'] ) && $this->is_source_configured( $settings, $secondary );
 
         $now_iso = gmdate( 'c' );
-        if ( is_wp_error( $response ) ) {
-            $settings['lastCheckedAt'] = $now_iso;
-            $settings['lastStatus'] = 'error';
-            $settings['lastError'] = $response->get_error_message();
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
-            set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
-            return null;
+        $primary_error = null;
+        $manifest = null;
+        $used_fallback = false;
+        $active_source = $primary;
+
+        if ( $primary_configured ) {
+            $res = $this->fetch_from_source( $primary, $settings );
+            if ( is_array( $res ) ) {
+                $manifest = $res;
+            } elseif ( is_wp_error( $res ) ) {
+                $primary_error = $res;
+            }
         }
 
-        $code = (int) wp_remote_retrieve_response_code( $response );
-        $body = (string) wp_remote_retrieve_body( $response );
-        if ( 200 !== $code || '' === trim( $body ) ) {
-            $settings['lastCheckedAt'] = $now_iso;
-            $settings['lastStatus'] = 'error';
-            $settings['lastError'] = 'Google Drive returned HTTP ' . $code . '. Verify that link-viewer sharing is enabled on the manifest file.';
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
-            set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
-            return null;
+        if ( null === $manifest && $fallback_ready ) {
+            $fallback_res = $this->fetch_from_source( $secondary, $settings );
+            if ( is_array( $fallback_res ) ) {
+                $manifest = $fallback_res;
+                $used_fallback = true;
+                $active_source = $secondary;
+                $manifest['used_fallback'] = true;
+            } elseif ( is_wp_error( $fallback_res ) ) {
+                $p_msg = $primary_error instanceof WP_Error
+                    ? $primary_error->get_error_message()
+                    : ( self::get_source_label( $primary ) . ' is not configured.' );
+                $s_msg = $fallback_res->get_error_message();
+                $settings['lastCheckedAt'] = $now_iso;
+                $settings['lastStatus'] = 'error';
+                $settings['activeSource'] = $primary;
+                $settings['usedFallback'] = false;
+                $settings['lastError'] = sprintf(
+                    'Primary (%s) failed: %s Fallback (%s) also failed: %s',
+                    self::get_source_label( $primary ),
+                    $p_msg,
+                    self::get_source_label( $secondary ),
+                    $s_msg
+                );
+                update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
+                set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
+                return null;
+            }
         }
 
-        $trimmed_body = ltrim( $body );
-        if ( 0 === stripos( $trimmed_body, '<!doctype' ) || 0 === stripos( $trimmed_body, '<html' ) ) {
-            $settings['lastCheckedAt'] = $now_iso;
-            $settings['lastStatus'] = 'error';
-            $settings['lastError'] = 'Google Drive returned an HTML page instead of JSON. Confirm "Anyone with the link (Viewer)" sharing is enabled on your update manifest file.';
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
-            set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
+        if ( null === $manifest ) {
+            if ( $primary_error instanceof WP_Error ) {
+                $is_initialized_only = 'drive_initialized_only' === $primary_error->get_error_code();
+                $settings['lastCheckedAt'] = $now_iso;
+                $settings['lastStatus'] = $is_initialized_only ? 'up-to-date' : 'error';
+                $settings['activeSource'] = $primary;
+                $settings['usedFallback'] = false;
+                $settings['lastError'] = $primary_error->get_error_message();
+                update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
+                if ( ! $is_initialized_only ) {
+                    set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
+                }
+            }
             return null;
         }
-
-        $decoded = json_decode( $body, true );
-        if ( is_array( $decoded ) && isset( $decoded['status'] ) && 'initialized' === (string) $decoded['status'] && empty( $decoded['download_url'] ) ) {
-            $settings['lastCheckedAt'] = $now_iso;
-            $settings['lastStatus'] = 'up-to-date';
-            $settings['lastError'] = 'Update manifest is initialized in Google Drive, but no release ZIP has been published yet. Click Publish to Drive in ProSliders Studio to publish your first release.';
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
-            return null;
-        }
-
-        if (
-            ! is_array( $decoded ) ||
-            empty( $decoded['version'] ) ||
-            empty( $decoded['download_url'] ) ||
-            empty( $decoded['sha256'] ) ||
-            ! self::is_trusted_drive_url( $decoded['download_url'] ) ||
-            ! preg_match( '/^[a-f0-9]{64}$/i', (string) $decoded['sha256'] )
-        ) {
-            $settings['lastCheckedAt'] = $now_iso;
-            $settings['lastStatus'] = 'error';
-            $settings['lastError'] = 'Manifest JSON is invalid or missing required version, Google Drive download URL, or SHA-256 digest.';
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $settings, false );
-            set_site_transient( self::TRANSIENT_KEY, 'error', 900 );
-            return null;
-        }
-
-        $manifest = array(
-            'slug'                  => '${safeSlug}',
-            'name'                  => ! empty( $decoded['name'] ) ? sanitize_text_field( (string) $decoded['name'] ) : '${pluginName}',
-            'version'               => sanitize_text_field( (string) $decoded['version'] ),
-            'build_id'              => ! empty( $decoded['build_id'] ) ? preg_replace( '/[^a-f0-9]/i', '', (string) $decoded['build_id'] ) : '',
-            'download_url'          => esc_url_raw( (string) $decoded['download_url'], array( 'https' ) ),
-            'sha256'                => strtolower( (string) $decoded['sha256'] ),
-            'tested'                => ! empty( $decoded['tested'] ) ? sanitize_text_field( (string) $decoded['tested'] ) : '${testedUpTo}',
-            'requires'              => ! empty( $decoded['requires'] ) ? sanitize_text_field( (string) $decoded['requires'] ) : '6.4',
-            'requires_php'          => ! empty( $decoded['requires_php'] ) ? sanitize_text_field( (string) $decoded['requires_php'] ) : '${requiresPhp}',
-            'bundled_sliders_count' => isset( $decoded['bundled_sliders_count'] ) ? max( 0, intval( $decoded['bundled_sliders_count'] ) ) : 0,
-            'changelog'             => ! empty( $decoded['changelog'] ) ? sanitize_textarea_field( (string) $decoded['changelog'] ) : '',
-            'last_updated'          => ! empty( $decoded['last_updated'] ) ? sanitize_text_field( (string) $decoded['last_updated'] ) : $now_iso,
-            'folder_url'            => ! empty( $decoded['folder_url'] ) && self::is_trusted_drive_url( $decoded['folder_url'] )
-                ? esc_url_raw( (string) $decoded['folder_url'], array( 'https' ) )
-                : '',
-        );
 
         set_site_transient( self::TRANSIENT_KEY, $manifest, self::CACHE_TTL );
 
         $settings['lastCheckedAt'] = $now_iso;
         $settings['lastStatus'] = $this->is_update_available( $manifest ) ? 'update-available' : 'up-to-date';
+        $settings['activeSource'] = $active_source;
+        $settings['usedFallback'] = $used_fallback;
         $settings['lastError'] = '';
         $settings['remoteVersion'] = $manifest['version'];
         $settings['remoteBuildId'] = $manifest['build_id'];
@@ -497,25 +793,295 @@ final class ProSliders_Plugin_Updater {
         return $manifest;
     }
 
+    private function fetch_drive_manifest( $settings ) {
+        $manifest_url = trim( (string) $settings['manifestUrl'] );
+        if ( '' === $manifest_url || ! self::is_trusted_drive_url( $manifest_url ) ) {
+            return new WP_Error( 'invalid_drive_url', 'Google Drive manifest URL is missing or untrusted.' );
+        }
+
+        $response = wp_remote_get(
+            $manifest_url,
+            array(
+                'timeout'     => 15,
+                'redirection' => 5,
+                'headers'     => array(
+                    'Accept' => 'application/json',
+                ),
+            )
+        );
+
+        $now_iso = gmdate( 'c' );
+        if ( is_wp_error( $response ) ) {
+            return $response;
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $response );
+        $body = (string) wp_remote_retrieve_body( $response );
+        if ( 200 !== $code || '' === trim( $body ) ) {
+            return new WP_Error(
+                'drive_http_error',
+                'Google Drive returned HTTP ' . $code . '. Verify that link-viewer sharing is enabled on the manifest file.'
+            );
+        }
+
+        $trimmed_body = ltrim( $body );
+        if ( 0 === stripos( $trimmed_body, '<!doctype' ) || 0 === stripos( $trimmed_body, '<html' ) ) {
+            return new WP_Error(
+                'drive_html_response',
+                'Google Drive returned an HTML page instead of JSON. Confirm "Anyone with the link (Viewer)" sharing is enabled on your update manifest file.'
+            );
+        }
+
+        $decoded = json_decode( $body, true );
+        if ( is_array( $decoded ) && isset( $decoded['status'] ) && 'initialized' === (string) $decoded['status'] && empty( $decoded['download_url'] ) ) {
+            return new WP_Error(
+                'drive_initialized_only',
+                'Update manifest is initialized in Google Drive, but no release ZIP has been published yet. Click Publish to Drive in ProSliders Studio to publish your first release.'
+            );
+        }
+
+        if (
+            ! is_array( $decoded ) ||
+            empty( $decoded['version'] ) ||
+            empty( $decoded['download_url'] ) ||
+            empty( $decoded['sha256'] ) ||
+            ! self::is_trusted_drive_url( $decoded['download_url'] ) ||
+            ! preg_match( '/^[a-f0-9]{64}$/i', (string) $decoded['sha256'] )
+        ) {
+            return new WP_Error(
+                'drive_invalid_manifest',
+                'Manifest JSON is invalid or missing required version, Google Drive download URL, or SHA-256 digest.'
+            );
+        }
+
+        return array(
+            'source'                => 'google-drive',
+            'target'                => $manifest_url,
+            'used_fallback'         => false,
+            'slug'                  => '${safeSlug}',
+            'name'                  => ! empty( $decoded['name'] ) ? sanitize_text_field( (string) $decoded['name'] ) : '${pluginName}',
+            'version'               => sanitize_text_field( (string) $decoded['version'] ),
+            'build_id'              => ! empty( $decoded['build_id'] ) ? preg_replace( '/[^a-f0-9]/i', '', (string) $decoded['build_id'] ) : '',
+            'download_url'          => esc_url_raw( (string) $decoded['download_url'], array( 'https' ) ),
+            'api_download_url'      => '',
+            'sha256'                => strtolower( (string) $decoded['sha256'] ),
+            'tested'                => ! empty( $decoded['tested'] ) ? sanitize_text_field( (string) $decoded['tested'] ) : '${testedUpTo}',
+            'requires'              => ! empty( $decoded['requires'] ) ? sanitize_text_field( (string) $decoded['requires'] ) : '6.4',
+            'requires_php'          => ! empty( $decoded['requires_php'] ) ? sanitize_text_field( (string) $decoded['requires_php'] ) : '${requiresPhp}',
+            'bundled_sliders_count' => isset( $decoded['bundled_sliders_count'] ) ? max( 0, intval( $decoded['bundled_sliders_count'] ) ) : 0,
+            'changelog'             => ! empty( $decoded['changelog'] ) ? sanitize_textarea_field( (string) $decoded['changelog'] ) : '',
+            'last_updated'          => ! empty( $decoded['last_updated'] ) ? sanitize_text_field( (string) $decoded['last_updated'] ) : $now_iso,
+            'folder_url'            => ! empty( $decoded['folder_url'] ) && self::is_trusted_drive_url( $decoded['folder_url'] )
+                ? esc_url_raw( (string) $decoded['folder_url'], array( 'https' ) )
+                : '',
+        );
+    }
+
+    private function select_github_zip_asset( $assets ) {
+        if ( ! is_array( $assets ) ) {
+            return null;
+        }
+        $exact_match = null;
+        $prefixed_match = null;
+        $first_zip = null;
+        $slug_lower = strtolower( '${safeSlug}' );
+
+        foreach ( $assets as $asset ) {
+            if ( ! is_array( $asset ) || empty( $asset['name'] ) || empty( $asset['browser_download_url'] ) ) {
+                continue;
+            }
+            $name_lower = strtolower( (string) $asset['name'] );
+            if ( '.zip' !== substr( $name_lower, -4 ) ) {
+                continue;
+            }
+            if ( ! self::is_trusted_github_url( (string) $asset['browser_download_url'] ) ) {
+                continue;
+            }
+            if ( $name_lower === $slug_lower . '.zip' ) {
+                $exact_match = $asset;
+                break;
+            }
+            if ( null === $prefixed_match && 0 === strpos( $name_lower, $slug_lower ) ) {
+                $prefixed_match = $asset;
+            }
+            if ( null === $first_zip ) {
+                $first_zip = $asset;
+            }
+        }
+
+        if ( null !== $exact_match ) {
+            return $exact_match;
+        }
+        if ( null !== $prefixed_match ) {
+            return $prefixed_match;
+        }
+        return $first_zip;
+    }
+
+    private function extract_sha256_from_github_release( $asset, $release_body ) {
+        if ( is_array( $asset ) && ! empty( $asset['digest'] ) && is_string( $asset['digest'] ) ) {
+            if ( preg_match( '/^sha256:([a-f0-9]{64})$/i', trim( $asset['digest'] ), $m ) ) {
+                return strtolower( $m[1] );
+            }
+        }
+        if ( is_string( $release_body ) && '' !== $release_body ) {
+            if ( preg_match( '/sha-?256\\s*[:=]\\s*([a-f0-9]{64})/i', $release_body, $m ) ) {
+                return strtolower( $m[1] );
+            }
+        }
+        return '';
+    }
+
+    private function fetch_github_release( $settings ) {
+        $repo_raw = trim( (string) ( isset( $settings['githubRepo'] ) ? $settings['githubRepo'] : '' ) );
+        if ( '' === $repo_raw ) {
+            return new WP_Error( 'missing_github_repo', 'GitHub repository is not configured.' );
+        }
+        $repo = self::normalize_github_repo( $repo_raw );
+        if ( is_wp_error( $repo ) || '' === $repo ) {
+            return is_wp_error( $repo ) ? $repo : new WP_Error( 'invalid_github_repo', 'GitHub repository is invalid.' );
+        }
+
+        $api_url = 'https://api.github.com/repos/' . $repo . '/releases/latest';
+        $headers = array(
+            'Accept'               => 'application/vnd.github+json',
+            'X-GitHub-Api-Version' => '2022-11-28',
+            'User-Agent'           => 'ProSliders-WordPress-Updater/' . PROSLIDERS_VERSION,
+        );
+        $token = $this->get_github_token( $settings );
+        if ( '' !== $token ) {
+            $headers['Authorization'] = 'Bearer ' . $token;
+        }
+
+        $response = wp_remote_get(
+            $api_url,
+            array(
+                'timeout'     => 15,
+                'redirection' => 5,
+                'headers'     => $headers,
+            )
+        );
+
+        $now_iso = gmdate( 'c' );
+        if ( is_wp_error( $response ) ) {
+            return $response;
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $response );
+        $body = (string) wp_remote_retrieve_body( $response );
+        if ( 200 !== $code || '' === trim( $body ) ) {
+            $rate_remaining = wp_remote_retrieve_header( $response, 'x-ratelimit-remaining' );
+            if ( 404 === $code ) {
+                $err_msg = 'No published GitHub Release found for ' . $repo . '. Verify the repository name, publish a release, or add a read-only GitHub token if the repository is private.';
+            } elseif ( 401 === $code ) {
+                $err_msg = 'GitHub rejected the configured access token (HTTP 401). Update or clear the token in ${pluginName} -> Updates.';
+            } elseif ( 403 === $code && '0' === (string) $rate_remaining ) {
+                $err_msg = 'GitHub API rate limit reached for this server IP. Wait for reset or configure a read-only GitHub token in ${pluginName} -> Updates.';
+            } else {
+                $err_msg = 'GitHub Releases API returned HTTP ' . $code . ' for ' . $repo . '.';
+            }
+            return new WP_Error( 'github_http_error', $err_msg );
+        }
+
+        $decoded = json_decode( $body, true );
+        if ( ! is_array( $decoded ) || empty( $decoded['tag_name'] ) ) {
+            return new WP_Error( 'github_invalid_release', 'GitHub Release response is missing a valid tag_name.' );
+        }
+
+        $raw_tag = trim( (string) $decoded['tag_name'] );
+        $version = ltrim( $raw_tag, 'vV' );
+        if ( ! preg_match( '/^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?$/', $version ) ) {
+            return new WP_Error(
+                'github_invalid_tag',
+                'GitHub Release tag "' . sanitize_text_field( $raw_tag ) . '" is not a valid version number (expected e.g. v1.9.7).'
+            );
+        }
+
+        $asset = $this->select_github_zip_asset( isset( $decoded['assets'] ) ? $decoded['assets'] : array() );
+        $download_url = '';
+        $api_download_url = '';
+        $is_release_asset = false;
+
+        if ( is_array( $asset ) ) {
+            $download_url = (string) $asset['browser_download_url'];
+            $api_download_url = ! empty( $asset['url'] ) && self::is_trusted_github_url( (string) $asset['url'] )
+                ? (string) $asset['url']
+                : '';
+            $is_release_asset = true;
+        } elseif ( ! empty( $decoded['zipball_url'] ) && self::is_trusted_github_url( (string) $decoded['zipball_url'] ) ) {
+            $download_url = (string) $decoded['zipball_url'];
+            $api_download_url = (string) $decoded['zipball_url'];
+        }
+
+        if ( '' === $download_url || ! self::is_trusted_github_url( $download_url ) ) {
+            return new WP_Error( 'github_missing_zip', 'GitHub Release does not contain a trusted HTTPS plugin ZIP archive.' );
+        }
+
+        $release_body = isset( $decoded['body'] ) ? (string) $decoded['body'] : '';
+        $sha256 = $this->extract_sha256_from_github_release( $asset, $release_body );
+        $build_id = '';
+        if ( preg_match( '/build\\s*id\\s*[:=]\\s*([a-f0-9]{6,16})/i', $release_body, $bm ) ) {
+            $build_id = strtolower( $bm[1] );
+        }
+
+        $release_url = ! empty( $decoded['html_url'] ) && self::is_trusted_github_url( (string) $decoded['html_url'] )
+            ? esc_url_raw( (string) $decoded['html_url'], array( 'https' ) )
+            : 'https://github.com/' . $repo . '/releases';
+
+        return array(
+            'source'                => 'github',
+            'target'                => $repo,
+            'used_fallback'         => false,
+            'repo'                  => $repo,
+            'slug'                  => '${safeSlug}',
+            'name'                  => '${pluginName}',
+            'version'               => sanitize_text_field( $version ),
+            'build_id'              => $build_id,
+            'download_url'          => esc_url_raw( $download_url, array( 'https' ) ),
+            'api_download_url'      => '' !== $api_download_url ? esc_url_raw( $api_download_url, array( 'https' ) ) : '',
+            'is_release_asset'      => $is_release_asset,
+            'sha256'                => $sha256,
+            'tested'                => '${testedUpTo}',
+            'requires'              => '6.4',
+            'requires_php'          => '${requiresPhp}',
+            'bundled_sliders_count' => 0,
+            'changelog'             => '' !== trim( $release_body )
+                ? sanitize_textarea_field( $release_body )
+                : sprintf( 'GitHub Release %s for %s.', sanitize_text_field( $raw_tag ), $repo ),
+            'last_updated'          => ! empty( $decoded['published_at'] ) ? sanitize_text_field( (string) $decoded['published_at'] ) : $now_iso,
+            'folder_url'            => $release_url,
+        );
+    }
+
     public function inject_update_transient( $transient ) {
         if ( ! is_object( $transient ) || empty( $transient->checked ) ) {
             return $transient;
         }
 
         $settings = $this->get_settings();
-        if ( empty( $settings['enabled'] ) || '' === trim( (string) $settings['manifestUrl'] ) ) {
+        if ( empty( $settings['enabled'] ) || ! $this->has_any_configured_source( $settings ) ) {
             return $transient;
         }
 
         $remote = $this->fetch_remote_manifest( false );
+        $active_source = is_array( $remote ) && ! empty( $remote['source'] )
+            ? self::normalize_source( $remote['source'] )
+            : self::normalize_source( $settings['source'] );
         $plugin_file = PROSLIDERS_PLUGIN_BASENAME;
 
+        $default_id = 'github' === $active_source && ! empty( $settings['githubRepo'] )
+            ? 'https://github.com/' . $settings['githubRepo']
+            : 'https://drive.google.com/${safeSlug}';
+        $default_url = 'github' === $active_source && ! empty( $settings['githubRepo'] )
+            ? 'https://github.com/' . $settings['githubRepo'] . '/releases'
+            : 'https://drive.google.com';
+
         $item = (object) array(
-            'id'           => 'https://drive.google.com/${safeSlug}',
+            'id'           => $default_id,
             'slug'         => '${safeSlug}',
             'plugin'       => $plugin_file,
             'new_version'  => is_array( $remote ) && ! empty( $remote['version'] ) ? $remote['version'] : PROSLIDERS_VERSION,
-            'url'          => is_array( $remote ) && ! empty( $remote['folder_url'] ) ? $remote['folder_url'] : 'https://drive.google.com',
+            'url'          => is_array( $remote ) && ! empty( $remote['folder_url'] ) ? $remote['folder_url'] : $default_url,
             'package'      => is_array( $remote ) && ! empty( $remote['download_url'] ) ? $remote['download_url'] : '',
             'tested'       => is_array( $remote ) && ! empty( $remote['tested'] ) ? $remote['tested'] : '${testedUpTo}',
             'requires_php' => is_array( $remote ) && ! empty( $remote['requires_php'] ) ? $remote['requires_php'] : '${requiresPhp}',
@@ -548,6 +1114,7 @@ final class ProSliders_Plugin_Updater {
             return $result;
         }
 
+        $is_github = ! empty( $remote['source'] ) && 'github' === $remote['source'];
         $changelog_html = '<p>' . nl2br( esc_html( $remote['changelog'] ) ) . '</p>';
         if ( ! empty( $remote['sha256'] ) ) {
             $changelog_html .= '<p><strong>SHA-256 Checksum:</strong> <code>' . esc_html( $remote['sha256'] ) . '</code></p>';
@@ -561,17 +1128,82 @@ final class ProSliders_Plugin_Updater {
         $info->slug = '${safeSlug}';
         $info->version = $remote['version'];
         $info->author = '${authorName}';
-        $info->homepage = ! empty( $remote['folder_url'] ) ? $remote['folder_url'] : 'https://drive.google.com';
+        $info->homepage = ! empty( $remote['folder_url'] )
+            ? $remote['folder_url']
+            : ( $is_github ? 'https://github.com' : 'https://drive.google.com' );
         $info->requires = $remote['requires'];
         $info->tested = $remote['tested'];
         $info->requires_php = $remote['requires_php'];
         $info->last_updated = $remote['last_updated'];
         $info->download_link = $remote['download_url'];
         $info->sections = array(
-            'description' => '<p>Responsive WordPress drag-and-drop slider plugin distributed directly from your Google Drive release folder with automatic SHA-256 package integrity verification.</p>',
+            'description' => $is_github
+                ? '<p>Responsive WordPress drag-and-drop slider plugin distributed directly from GitHub Releases with HTTPS host allowlisting and optional SHA-256 package integrity verification.</p>'
+                : '<p>Responsive WordPress drag-and-drop slider plugin distributed directly from your Google Drive release folder with automatic SHA-256 package integrity verification.</p>',
             'changelog'   => $changelog_html,
         );
         return $info;
+    }
+
+    private function download_authenticated_github_zip( $remote, $token ) {
+        $api_url = ! empty( $remote['api_download_url'] ) ? (string) $remote['api_download_url'] : (string) $remote['download_url'];
+        if ( ! self::is_trusted_github_url( $api_url ) ) {
+            return new WP_Error(
+                'prosliders_untrusted_package_host',
+                'Blocked update download: package URL is not on a trusted HTTPS GitHub host.'
+            );
+        }
+
+        $headers = array(
+            'Authorization' => 'Bearer ' . $token,
+            'User-Agent'    => 'ProSliders-WordPress-Updater/' . PROSLIDERS_VERSION,
+            'Accept'        => ! empty( $remote['is_release_asset'] ) ? 'application/octet-stream' : 'application/vnd.github+json',
+        );
+
+        // Do not auto-follow redirects with the Authorization header attached so the token
+        // is never forwarded to GitHub's pre-signed object storage host.
+        $head_or_redirect = wp_remote_get(
+            $api_url,
+            array(
+                'timeout'     => 60,
+                'redirection' => 0,
+                'headers'     => $headers,
+            )
+        );
+
+        if ( is_wp_error( $head_or_redirect ) ) {
+            return $head_or_redirect;
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $head_or_redirect );
+        if ( in_array( $code, array( 301, 302, 303, 307, 308 ), true ) ) {
+            $location = trim( (string) wp_remote_retrieve_header( $head_or_redirect, 'location' ) );
+            if ( '' === $location || ! self::is_trusted_github_url( $location ) ) {
+                return new WP_Error(
+                    'prosliders_untrusted_redirect_host',
+                    'Blocked update download: GitHub redirected to an untrusted host.'
+                );
+            }
+            return download_url( $location, 300 );
+        }
+
+        if ( 200 !== $code ) {
+            return new WP_Error(
+                'prosliders_github_download_failed',
+                'GitHub returned HTTP ' . $code . ' while downloading the release archive.'
+            );
+        }
+
+        $tmp_file = wp_tempnam( '${safeSlug}.zip' );
+        if ( ! $tmp_file ) {
+            return new WP_Error( 'prosliders_tmp_failed', 'Could not create a temporary file for the plugin update.' );
+        }
+        $body = (string) wp_remote_retrieve_body( $head_or_redirect );
+        if ( false === file_put_contents( $tmp_file, $body ) ) {
+            @unlink( $tmp_file );
+            return new WP_Error( 'prosliders_tmp_write_failed', 'Could not write the downloaded GitHub release ZIP.' );
+        }
+        return $tmp_file;
     }
 
     public function verify_and_download_package( $reply, $package, $upgrader, $hook_extra = array() ) {
@@ -591,18 +1223,38 @@ final class ProSliders_Plugin_Updater {
             return $reply;
         }
 
-        if ( ! self::is_trusted_drive_url( $package ) ) {
-            return new WP_Error(
-                'prosliders_untrusted_package_host',
-                'Blocked update download: package URL is not on a trusted HTTPS Google Drive host.'
-            );
+        $is_github = ! empty( $remote['source'] ) && 'github' === $remote['source'];
+
+        if ( $is_github ) {
+            if ( ! self::is_trusted_github_url( $package ) ) {
+                return new WP_Error(
+                    'prosliders_untrusted_package_host',
+                    'Blocked update download: package URL is not on a trusted HTTPS GitHub host.'
+                );
+            }
+        } else {
+            if ( ! self::is_trusted_drive_url( $package ) ) {
+                return new WP_Error(
+                    'prosliders_untrusted_package_host',
+                    'Blocked update download: package URL is not on a trusted HTTPS Google Drive host.'
+                );
+            }
         }
 
         if ( ! function_exists( 'download_url' ) ) {
             require_once ABSPATH . 'wp-admin/includes/file.php';
         }
 
-        $tmp_file = download_url( $package, 300 );
+        if ( $is_github ) {
+            $settings = $this->get_settings();
+            $token = $this->get_github_token( $settings );
+            $tmp_file = '' !== $token
+                ? $this->download_authenticated_github_zip( $remote, $token )
+                : download_url( $package, 300 );
+        } else {
+            $tmp_file = download_url( $package, 300 );
+        }
+
         if ( is_wp_error( $tmp_file ) ) {
             return $tmp_file;
         }
@@ -617,18 +1269,24 @@ final class ProSliders_Plugin_Updater {
             @unlink( $tmp_file );
             return new WP_Error(
                 'prosliders_invalid_zip_download',
-                'Google Drive did not return a valid ZIP archive. Confirm the release ZIP has unlisted read-only link sharing enabled.'
+                $is_github
+                    ? 'GitHub did not return a valid ZIP archive. Confirm the release includes a valid plugin ZIP and your token has Contents read access for private repositories.'
+                    : 'Google Drive did not return a valid ZIP archive. Confirm the release ZIP has unlisted read-only link sharing enabled.'
             );
         }
 
-        $actual_hash = @hash_file( 'sha256', $tmp_file );
-        $expected_hash = strtolower( (string) $remote['sha256'] );
-        if ( ! is_string( $actual_hash ) || ! preg_match( '/^[a-f0-9]{64}$/', $expected_hash ) || ! hash_equals( $expected_hash, strtolower( $actual_hash ) ) ) {
-            @unlink( $tmp_file );
-            return new WP_Error(
-                'prosliders_sha256_mismatch',
-                'Update aborted: downloaded ZIP SHA-256 checksum does not match the signed Google Drive release manifest.'
-            );
+        $expected_hash = isset( $remote['sha256'] ) ? strtolower( trim( (string) $remote['sha256'] ) ) : '';
+        if ( ! $is_github || '' !== $expected_hash ) {
+            $actual_hash = @hash_file( 'sha256', $tmp_file );
+            if ( ! is_string( $actual_hash ) || ! preg_match( '/^[a-f0-9]{64}$/', $expected_hash ) || ! hash_equals( $expected_hash, strtolower( $actual_hash ) ) ) {
+                @unlink( $tmp_file );
+                return new WP_Error(
+                    'prosliders_sha256_mismatch',
+                    $is_github
+                        ? 'Update aborted: downloaded GitHub release ZIP SHA-256 checksum does not match the release digest.'
+                        : 'Update aborted: downloaded ZIP SHA-256 checksum does not match the signed Google Drive release manifest.'
+                );
+            }
         }
 
         return $tmp_file;
@@ -679,6 +1337,18 @@ final class ProSliders_Plugin_Updater {
     public function get_status_payload( $remote_override = null ) {
         $settings = $this->get_settings();
         $remote = is_array( $remote_override ) ? $remote_override : get_site_transient( self::TRANSIENT_KEY );
+        $source = self::normalize_source( $settings['source'] );
+        if ( ! $this->cache_matches_settings( $remote, $settings ) ) {
+            $remote = null;
+        }
+
+        $active_source = is_array( $remote ) && ! empty( $remote['source'] )
+            ? self::normalize_source( $remote['source'] )
+            : self::normalize_source( isset( $settings['activeSource'] ) ? $settings['activeSource'] : $source );
+        $used_fallback = is_array( $remote )
+            ? ! empty( $remote['used_fallback'] )
+            : ! empty( $settings['usedFallback'] );
+
         $has_update = is_array( $remote )
             ? $this->is_update_available( $remote )
             : ( 'update-available' === $settings['lastStatus'] && '' !== $settings['remoteVersion'] );
@@ -691,22 +1361,40 @@ final class ProSliders_Plugin_Updater {
             }
         }
 
+        $baked_repo = defined( 'PROSLIDERS_DEFAULT_GITHUB_REPO' ) ? trim( (string) PROSLIDERS_DEFAULT_GITHUB_REPO ) : '';
+        if ( '' !== $baked_repo ) {
+            $norm_repo = self::normalize_github_repo( $baked_repo );
+            $baked_repo = is_string( $norm_repo ) ? $norm_repo : '';
+        }
+
+        $token_via_constant = $this->has_github_token_constant();
+        $has_saved_token = ! empty( $settings['githubToken'] ) && is_string( $settings['githubToken'] );
+
+        // Never expose raw GitHub access tokens to browser responses.
         return array(
-            'enabled'            => (bool) $settings['enabled'],
-            'manifestUrl'        => (string) $settings['manifestUrl'],
-            'defaultManifestUrl' => $baked_default,
-            'installedVersion'   => PROSLIDERS_VERSION,
-            'installedBuildId'   => PROSLIDERS_BUILD_ID,
-            'remoteVersion'      => is_array( $remote ) && ! empty( $remote['version'] ) ? (string) $remote['version'] : (string) $settings['remoteVersion'],
-            'remoteBuildId'      => is_array( $remote ) && ! empty( $remote['build_id'] ) ? (string) $remote['build_id'] : (string) $settings['remoteBuildId'],
-            'remoteSha256'       => is_array( $remote ) && ! empty( $remote['sha256'] ) ? (string) $remote['sha256'] : (string) $settings['remoteSha256'],
-            'remoteUpdatedAt'    => is_array( $remote ) && ! empty( $remote['last_updated'] ) ? (string) $remote['last_updated'] : (string) $settings['remoteUpdatedAt'],
-            'remoteChangelog'    => is_array( $remote ) && ! empty( $remote['changelog'] ) ? (string) $remote['changelog'] : (string) $settings['remoteChangelog'],
-            'updateAvailable'    => $has_update,
-            'lastCheckedAt'      => (string) $settings['lastCheckedAt'],
-            'lastStatus'         => (string) $settings['lastStatus'],
-            'lastError'          => (string) $settings['lastError'],
-            'pluginsUrl'         => esc_url_raw( admin_url( 'plugins.php' ) ),
+            'enabled'                => (bool) $settings['enabled'],
+            'source'                 => $source,
+            'fallbackEnabled'        => ! empty( $settings['fallbackEnabled'] ),
+            'activeSource'           => $active_source,
+            'usedFallback'           => $used_fallback,
+            'manifestUrl'            => (string) $settings['manifestUrl'],
+            'defaultManifestUrl'     => $baked_default,
+            'githubRepo'             => (string) $settings['githubRepo'],
+            'defaultGithubRepo'      => $baked_repo,
+            'hasGithubToken'         => $token_via_constant || $has_saved_token,
+            'githubTokenViaConstant' => $token_via_constant,
+            'installedVersion'       => PROSLIDERS_VERSION,
+            'installedBuildId'       => PROSLIDERS_BUILD_ID,
+            'remoteVersion'          => is_array( $remote ) && ! empty( $remote['version'] ) ? (string) $remote['version'] : (string) $settings['remoteVersion'],
+            'remoteBuildId'          => is_array( $remote ) && ! empty( $remote['build_id'] ) ? (string) $remote['build_id'] : (string) $settings['remoteBuildId'],
+            'remoteSha256'           => is_array( $remote ) && ! empty( $remote['sha256'] ) ? (string) $remote['sha256'] : (string) $settings['remoteSha256'],
+            'remoteUpdatedAt'        => is_array( $remote ) && ! empty( $remote['last_updated'] ) ? (string) $remote['last_updated'] : (string) $settings['remoteUpdatedAt'],
+            'remoteChangelog'        => is_array( $remote ) && ! empty( $remote['changelog'] ) ? (string) $remote['changelog'] : (string) $settings['remoteChangelog'],
+            'updateAvailable'        => $has_update,
+            'lastCheckedAt'          => (string) $settings['lastCheckedAt'],
+            'lastStatus'             => (string) $settings['lastStatus'],
+            'lastError'              => (string) $settings['lastError'],
+            'pluginsUrl'             => esc_url_raw( admin_url( 'plugins.php' ) ),
         );
     }
 }

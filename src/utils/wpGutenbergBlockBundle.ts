@@ -8,7 +8,10 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   return `/* ${config.pluginName} Gutenberg Block Editor Styles v${config.version} */
 .prosliders-block-editor-wrap {
   position: relative;
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   box-sizing: border-box;
 }
 
@@ -18,46 +21,62 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   box-sizing: border-box;
 }
 
-.ps-gutenberg-stage {
+.prosliders-block-editor-wrap img,
+.prosliders-block-editor-wrap video {
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+}
+
+.prosliders-block-editor-wrap .ps-gutenberg-stage {
   position: relative;
   width: 100%;
   overflow: hidden;
+  contain: layout style paint;
   border-radius: 6px;
   background-color: #0f172a;
   border: 1px solid #e2e8f0;
   user-select: none;
 }
 
-.ps-gutenberg-slide {
+.prosliders-block-editor-wrap .ps-gutenberg-slide {
   position: absolute;
   inset: 0;
   overflow: hidden;
   transition: opacity 220ms ease;
 }
 
-.ps-gutenberg-media-el {
+.prosliders-block-editor-wrap .ps-gutenberg-media-el {
   width: 100%;
   height: 100%;
+  max-width: none;
+  max-height: none;
   object-fit: cover;
   display: block;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
   pointer-events: none;
 }
 
-.ps-gutenberg-scrim {
+.prosliders-block-editor-wrap .ps-gutenberg-scrim {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 2;
 }
 
-.ps-gutenberg-overlay-backdrop {
+.prosliders-block-editor-wrap .ps-gutenberg-overlay-backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 12;
 }
 
-.ps-gutenberg-content-box {
+.prosliders-block-editor-wrap .ps-gutenberg-content-box {
   position: relative;
   width: 100%;
   height: 100%;
@@ -65,7 +84,7 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   z-index: 5;
 }
 
-.ps-gutenberg-layer {
+.prosliders-block-editor-wrap .ps-gutenberg-layer {
   position: absolute;
   line-height: 1.25;
   margin: 0;
@@ -73,24 +92,39 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   box-sizing: border-box;
   overflow-wrap: break-word;
   word-break: break-word;
+  float: none;
+  clear: none;
+  text-indent: 0;
+  text-transform: none;
+  letter-spacing: normal;
 }
 
-.ps-gutenberg-static-overlay {
+.prosliders-block-editor-wrap .ps-gutenberg-layer img,
+.prosliders-block-editor-wrap .ps-gutenberg-layer video {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.prosliders-block-editor-wrap .ps-gutenberg-static-overlay {
   position: absolute;
   inset: 0;
   z-index: 15;
   pointer-events: none;
 }
 
-.ps-gutenberg-static-overlay .ps-gutenberg-content-box {
+.prosliders-block-editor-wrap .ps-gutenberg-static-overlay .ps-gutenberg-content-box {
   pointer-events: none;
 }
 
-.ps-gutenberg-static-overlay .ps-gutenberg-layer {
+.prosliders-block-editor-wrap .ps-gutenberg-static-overlay .ps-gutenberg-layer {
   pointer-events: auto;
 }
 
-.ps-gutenberg-arrow {
+.prosliders-block-editor-wrap button.ps-gutenberg-arrow,
+.prosliders-block-editor-wrap .ps-gutenberg-arrow {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
@@ -108,7 +142,13 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   box-shadow: none;
   color: #ffffff;
   font-size: 22px;
+  font-weight: 400;
   line-height: 1;
+  text-shadow: none;
+  text-transform: none;
+  letter-spacing: 0;
+  appearance: none;
+  -webkit-appearance: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -116,25 +156,29 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   transition: background-color 140ms ease;
 }
 
-.ps-gutenberg-arrow:hover {
+.prosliders-block-editor-wrap button.ps-gutenberg-arrow:hover,
+.prosliders-block-editor-wrap button.ps-gutenberg-arrow:active,
+.prosliders-block-editor-wrap .ps-gutenberg-arrow:hover {
   background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.36);
 }
 
-.ps-gutenberg-arrow:focus-visible,
-.ps-gutenberg-dot:focus-visible {
+.prosliders-block-editor-wrap .ps-gutenberg-arrow:focus-visible,
+.prosliders-block-editor-wrap .ps-gutenberg-dot:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;
 }
 
-.ps-gutenberg-prev {
+.prosliders-block-editor-wrap .ps-gutenberg-prev {
   left: 14px;
 }
 
-.ps-gutenberg-next {
+.prosliders-block-editor-wrap .ps-gutenberg-next {
   right: 14px;
 }
 
-.ps-gutenberg-dots {
+.prosliders-block-editor-wrap .ps-gutenberg-dots {
   position: absolute;
   left: 50%;
   bottom: 14px;
@@ -143,12 +187,15 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
   padding: 5px 10px;
+  list-style: none;
   border-radius: 9999px;
   background: rgba(15, 23, 42, 0.55);
 }
 
-.ps-gutenberg-dot {
+.prosliders-block-editor-wrap button.ps-gutenberg-dot,
+.prosliders-block-editor-wrap .ps-gutenberg-dot {
   position: relative;
   width: 9px;
   height: 9px;
@@ -161,38 +208,42 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   background: rgba(255, 255, 255, 0.45);
   background-image: none;
   box-shadow: none;
+  appearance: none;
+  -webkit-appearance: none;
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
 }
 
-.ps-gutenberg-dot::after {
+.prosliders-block-editor-wrap .ps-gutenberg-dot::after {
   content: '';
   position: absolute;
   inset: -8px;
 }
 
-.ps-gutenberg-dot.is-active {
+.prosliders-block-editor-wrap button.ps-gutenberg-dot.is-active,
+.prosliders-block-editor-wrap .ps-gutenberg-dot.is-active {
   background: #ffffff;
   transform: scale(1.2);
 }
 
 @media (max-width: 520px) {
-  .ps-gutenberg-arrow {
+  .prosliders-block-editor-wrap button.ps-gutenberg-arrow,
+  .prosliders-block-editor-wrap .ps-gutenberg-arrow {
     top: auto;
     bottom: 10px;
     transform: none;
     width: 40px;
     height: 40px;
   }
-  .ps-gutenberg-prev { left: 10px; }
-  .ps-gutenberg-next { right: 10px; }
-  .ps-gutenberg-footer-bar {
+  .prosliders-block-editor-wrap .ps-gutenberg-prev { left: 10px; }
+  .prosliders-block-editor-wrap .ps-gutenberg-next { right: 10px; }
+  .prosliders-block-editor-wrap .ps-gutenberg-footer-bar {
     font-size: 11px;
     padding: 8px 10px;
   }
 }
 
-.ps-gutenberg-footer-bar {
+.prosliders-block-editor-wrap .ps-gutenberg-footer-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -208,21 +259,21 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   font-variant-numeric: tabular-nums;
 }
 
-.ps-gutenberg-stage.has-footer {
+.prosliders-block-editor-wrap .ps-gutenberg-stage.has-footer {
   border-radius: 6px 6px 0 0;
 }
 
-.ps-gutenberg-footer-title {
+.prosliders-block-editor-wrap .ps-gutenberg-footer-title {
   font-weight: 600;
   color: #0f172a;
 }
 
-.ps-gutenberg-overlay-note {
+.prosliders-block-editor-wrap .ps-gutenberg-overlay-note {
   color: #4f46e5;
   font-weight: 600;
 }
 
-.ps-gutenberg-skeleton {
+.prosliders-block-editor-wrap .ps-gutenberg-skeleton {
   width: 100%;
   height: 360px;
   border-radius: 6px;
@@ -251,9 +302,9 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ps-gutenberg-slide,
-  .ps-gutenberg-arrow,
-  .ps-gutenberg-dot {
+  .prosliders-block-editor-wrap .ps-gutenberg-slide,
+  .prosliders-block-editor-wrap .ps-gutenberg-arrow,
+  .prosliders-block-editor-wrap .ps-gutenberg-dot {
     transition: none !important;
   }
 }
@@ -782,12 +833,18 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
   }
 
   registerBlockType('prosliders/slider', {
+    apiVersion: 3,
     title: '${pluginName}',
     description: 'Embed a responsive ProSliders slider with live interactive preview, Static Overlay, and per-block height controls.',
     icon: 'slides',
     category: 'media',
     supports: {
       align: ['wide', 'full'],
+      anchor: true,
+      customClassName: true,
+      spacing: {
+        margin: ['top', 'bottom'],
+      },
       html: false,
     },
     attributes: {
@@ -799,6 +856,8 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       mobileHeight: { type: 'number', default: 0 },
       contentWidthMode: { type: 'string', default: '' },
       contentMaxWidth: { type: 'number', default: 0 },
+      forceFullWidth: { type: 'string', default: '' },
+      breakoutContainment: { type: 'string', default: '' },
       isPreviewExample: { type: 'boolean', default: false },
     },
     example: {
@@ -813,7 +872,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       var blockProps = useBlockProps({ className: 'prosliders-block-editor-wrap' });
 
       if (attrs.isPreviewExample) {
-        return renderInserterExampleCard();
+        return el('div', blockProps, renderInserterExampleCard());
       }
 
       var slidersState = useState([]);
@@ -1045,7 +1104,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
           { title: 'Layout & Content Width', initialOpen: true },
           el(SelectControl, {
             label: 'Block Layout Mode',
-            help: 'Force Full Width or Boxed per block—works even on themes without native alignfull support.',
+            help: 'Full Width uses clean container sizing and native theme alignfull by default so sliders never shift off-screen.',
             value: attrs.layoutMode || '',
             options: [
               { label: 'Inherit Slider Setting', value: '' },
@@ -1055,8 +1114,32 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
             onChange: function (val) { setAttributes({ layoutMode: val }); },
           }),
           el(SelectControl, {
+            label: 'Force Full-Width Breakout',
+            help: 'Optional measured-offset breakout for classic boxed themes without native alignfull support.',
+            value: attrs.forceFullWidth || '',
+            options: [
+              { label: 'Inherit Slider Setting', value: '' },
+              { label: 'Off — Safe Container / Theme Alignfull', value: 'off' },
+              { label: 'On — Measured Viewport Breakout', value: 'on' },
+            ],
+            onChange: function (val) { setAttributes({ forceFullWidth: val }); },
+          }),
+          (attrs.forceFullWidth === 'on' || (attrs.forceFullWidth === '' && Boolean(sliderLayout.forceFullWidth)))
+            ? el(SelectControl, {
+                label: 'Columns & Clipped Containers',
+                help: 'Choose whether breakout stays inside sidebars/columns/overflow-hidden containers or always forces full viewport width.',
+                value: attrs.breakoutContainment || '',
+                options: [
+                  { label: 'Inherit Slider Setting', value: '' },
+                  { label: 'Stay Inside Container (Smart Guard)', value: 'contain' },
+                  { label: 'Force Edge-to-Edge (Always Breakout)', value: 'force' },
+                ],
+                onChange: function (val) { setAttributes({ breakoutContainment: val }); },
+              })
+            : null,
+          el(SelectControl, {
             label: 'Inner Content Width',
-            help: 'When Full Width is active, backgrounds stretch edge-to-edge while slide layers and Static Overlay stay boxed.',
+            help: 'When Full Width is active, backgrounds fill the container while slide layers and Static Overlay stay boxed.',
             value: attrs.contentWidthMode || '',
             options: [
               { label: 'Inherit Slider Setting', value: '' },
@@ -1074,13 +1157,21 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
               setAttributes({ contentMaxWidth: val === '' ? 0 : clampContentMaxWidth(val) });
             },
           }),
-          attrs.layoutMode || attrs.contentWidthMode || attrs.contentMaxWidth > 0
+          attrs.layoutMode || attrs.contentWidthMode || attrs.contentMaxWidth > 0 || attrs.forceFullWidth || attrs.breakoutContainment
             ? el(
                 Button,
                 {
                   variant: 'link',
                   isDestructive: true,
-                  onClick: function () { setAttributes({ layoutMode: '', contentWidthMode: '', contentMaxWidth: 0 }); },
+                  onClick: function () {
+                    setAttributes({
+                      layoutMode: '',
+                      contentWidthMode: '',
+                      contentMaxWidth: 0,
+                      forceFullWidth: '',
+                      breakoutContainment: '',
+                    });
+                  },
                 },
                 'Reset Layout & Content Width'
               )

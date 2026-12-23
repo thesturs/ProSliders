@@ -2062,6 +2062,72 @@ export const InspectorPanel = React.memo(function InspectorPanel({
                           className="h-4 w-4 rounded border-slate-300 text-blue-600"
                         />
                       </label>
+
+                      <div className="space-y-2 border-t border-slate-200/80 pt-2.5">
+                        <label className="flex items-center justify-between gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+                          <span>Force Full-Width Breakout</span>
+                          <input
+                            type="checkbox"
+                            checked={layout.forceFullWidth}
+                            onChange={(e) =>
+                              updateLayout({ forceFullWidth: e.target.checked })
+                            }
+                            className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                          />
+                        </label>
+                        <p className="text-[11px] leading-snug text-slate-500">
+                          {layout.forceFullWidth
+                            ? 'Measures the exact viewport offset on WordPress to span edge-to-edge on classic boxed themes without shifting off-screen.'
+                            : 'Off (Recommended): Uses clean container width and native WordPress alignfull—safe in block themes, sidebars, columns, page builders, and mobile.'}
+                        </p>
+
+                        {layout.forceFullWidth && (
+                          <div className="space-y-1.5 pt-1">
+                            <span className="block text-[11px] font-medium text-slate-600">
+                              Columns, Sidebars &amp; Clipped Containers
+                            </span>
+                            <div
+                              role="group"
+                              aria-label="Breakout containment behavior"
+                              className="grid grid-cols-2 gap-1 rounded-lg bg-slate-200/70 p-1"
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={layout.breakoutContainment === 'contain'}
+                                onClick={() =>
+                                  updateLayout({ breakoutContainment: 'contain' })
+                                }
+                                className={`whitespace-nowrap rounded-md py-1.5 px-2 text-[11px] font-medium transition-colors ${
+                                  layout.breakoutContainment === 'contain'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Stay Inside
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={layout.breakoutContainment === 'force'}
+                                onClick={() =>
+                                  updateLayout({ breakoutContainment: 'force' })
+                                }
+                                className={`whitespace-nowrap rounded-md py-1.5 px-2 text-[11px] font-medium transition-colors ${
+                                  layout.breakoutContainment === 'force'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Force Edge-to-Edge
+                              </button>
+                            </div>
+                            <p className="text-[11px] leading-snug text-slate-500">
+                              {layout.breakoutContainment === 'contain'
+                                ? 'Stays neatly inside sidebars, columns, and overflow-hidden containers while breaking out on boxed pages.'
+                                : 'Always aligns edge-to-edge across the full viewport using measured parent offset (LTR & RTL safe).'}
+                            </p>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

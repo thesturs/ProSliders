@@ -33,16 +33,26 @@ import {
   generateWordPressPluginFiles,
 } from './wpPluginGenerator';
 import {
+  ARCHIVED_SUBFOLDER_NAME,
   buildDriveDownloadUrl,
   buildDriveManifestDownloadUrl,
   buildDriveManifestPayload,
   computeSha256Hex,
   DEFAULT_DRIVE_UPDATER_SETTINGS,
+  inspectDriveFolderReleases,
   isValidDriveManifestUrl,
   normalizeDriveManifestUrl,
+  normalizeGitHubRepo,
+  publishPluginReleaseToDrive,
   resolveEffectiveManifestUrl,
+  selectOlderVersionedZipFiles,
   validateSemanticVersion,
 } from './googleDrivePublisher';
+import {
+  buildGitHubNewReleaseUrl,
+  buildGitHubReleaseBundleZip,
+  publishPluginReleaseToGitHub,
+} from './githubReleasePublisher';
 import { minifyCss, minifyJs } from './assetMinifier';
 import { createInitialProjects, TEMPLATE_LIBRARY } from '../data/templates';
 import {
@@ -171,6 +181,8 @@ test('sliderReducer resolves full-width layout defaults and clamps content max w
   assert.equal(resolveSliderLayout(blank).contentWidthMode, 'theme');
   assert.equal(resolveSliderLayout(blank).contentMaxWidth, 1200);
   assert.equal(resolveSliderLayout(blank).showSafeAreaGuides, true);
+  assert.equal(resolveSliderLayout(blank).forceFullWidth, false);
+  assert.equal(resolveSliderLayout(blank).breakoutContainment, 'contain');
 
   const customFull = resolveSliderLayout({
     width: 1200,
@@ -179,12 +191,16 @@ test('sliderReducer resolves full-width layout defaults and clamps content max w
       contentWidthMode: 'custom',
       contentMaxWidth: 2400,
       showSafeAreaGuides: false,
+      forceFullWidth: true,
+      breakoutContainment: 'force',
     },
   });
   assert.equal(customFull.mode, 'fullwidth');
   assert.equal(customFull.contentWidthMode, 'custom');
   assert.equal(customFull.contentMaxWidth, 1920);
   assert.equal(customFull.showSafeAreaGuides, false);
+  assert.equal(customFull.forceFullWidth, true);
+  assert.equal(customFull.breakoutContainment, 'force');
 });
 
 test('sliderReducer duplicates slides/layers with unique IDs and creates static overlays', () => {
@@ -402,8 +418,10 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
   assert.match(mainPhp.content, /Update URI:\s+https:\/\/drive\.google\.com\/prosliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.9\.4/);
+  assert.match(mainPhp.content, /Version:\s+1\.9\.7/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_SOURCE',\s*'google-drive'/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_FALLBACK',\s*false/);
   assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_URL',\s*'https:\/\/drive\.google\.com\/uc\?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWxYz/);
   assert.match(mainPhp.content, /private function ensure_updater_loaded/);
   assert.match(mainPhp.content, /if\s*\(\s*!\s*\$this->ensure_updater_loaded\(\)\s*\)/);
@@ -430,17 +448,34 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(mainPhp.content, /wp_localize_script\(\s*'prosliders-block-editor',\s*'ProSlidersBlock'/);
   assert.match(mainPhp.content, /'bundledCount'/);
   assert.match(mainPhp.content, /'syncMeta'/);
+  assert.match(mainPhp.content, /'api_version'\s*=>\s*3/);
   assert.match(mainPhp.content, /'editor_style'\s*=>\s*'prosliders-block-editor'/);
+  assert.match(mainPhp.content, /'style'\s*=>\s*'prosliders-frontend'/);
+  assert.match(mainPhp.content, /'view_script'\s*=>\s*'prosliders-frontend'/);
+  assert.match(mainPhp.content, /'render_callback'\s*=>\s*array\(\s*\$this,\s*'render_block'\s*\)/);
+  assert.match(mainPhp.content, /get_block_wrapper_attributes/);
+  assert.match(mainPhp.content, /register_shared_frontend_handles/);
   assert.match(mainPhp.content, /'align'\s*=>\s*array\(\s*'wide',\s*'full'\s*\)/);
+  assert.match(mainPhp.content, /'anchor'\s*=>\s*true/);
+  assert.match(mainPhp.content, /'customClassName'\s*=>\s*true/);
+  assert.match(mainPhp.content, /'margin'\s*=>\s*array\(\s*'top',\s*'bottom'\s*\)/);
+  assert.match(mainPhp.content, /--ss-theme-wide-width:%s;/);
   assert.match(mainPhp.content, /'layoutMode'/);
   assert.match(mainPhp.content, /'desktopHeight'/);
   assert.match(mainPhp.content, /'contentWidthMode'/);
   assert.match(mainPhp.content, /'contentMaxWidth'/);
+  assert.match(mainPhp.content, /'forceFullWidth'/);
+  assert.match(mainPhp.content, /'force_fullwidth'/);
+  assert.match(mainPhp.content, /'breakoutContainment'/);
+  assert.match(mainPhp.content, /'breakout_mode'/);
   assert.match(mainPhp.content, /get_theme_content_width/);
   assert.match(mainPhp.content, /wp_get_global_settings/);
   assert.match(mainPhp.content, /data-theme-width=/);
   assert.match(mainPhp.content, /data-layout-mode=/);
+  assert.match(mainPhp.content, /data-force-fullwidth=/);
+  assert.match(mainPhp.content, /data-breakout-containment=/);
   assert.match(mainPhp.content, /ss-layout-fullwidth/);
+  assert.match(mainPhp.content, /ss-layout-boxed/);
   assert.match(mainPhp.content, /id="prosliders-admin-root"/);
   assert.match(mainPhp.content, /'methods'\s*=>\s*'PUT'/);
   assert.match(mainPhp.content, /'methods'\s*=>\s*'DELETE'/);
@@ -497,12 +532,20 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.notEqual(origBuildMatch[1], modBuildMatch[1]);
 
   const blockJs = files.find((f) => f.path.endsWith('prosliders-block.js'))!;
+  assert.match(blockJs.content, /apiVersion:\s*3/);
   assert.match(blockJs.content, /BlockControls/);
   assert.match(blockJs.content, /InspectorControls/);
   assert.match(blockJs.content, /isPreviewExample/);
   assert.match(blockJs.content, /align:\s*\['wide',\s*'full'\]/);
+  assert.match(blockJs.content, /anchor:\s*true/);
+  assert.match(blockJs.content, /customClassName:\s*true/);
+  assert.match(blockJs.content, /margin:\s*\['top',\s*'bottom'\]/);
   assert.match(blockJs.content, /layoutMode:\s*\{\s*type:\s*'string'/);
+  assert.match(blockJs.content, /forceFullWidth:\s*\{\s*type:\s*'string'/);
+  assert.match(blockJs.content, /breakoutContainment:\s*\{\s*type:\s*'string'/);
   assert.match(blockJs.content, /Block Layout Mode/);
+  assert.match(blockJs.content, /Force Full-Width Breakout/);
+  assert.match(blockJs.content, /Columns & Clipped Containers/);
   assert.match(blockJs.content, /title:\s*'Layout & Content Width',\s*initialOpen:\s*true/);
   assert.match(blockJs.content, /\/prosliders\/v1\/sliders\?_ts=/);
   assert.match(blockJs.content, /ps-gutenberg-static-overlay/);
@@ -518,9 +561,10 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.doesNotMatch(blockJs.content, /dangerouslySetInnerHTML|\.innerHTML\s*=/);
 
   const blockCss = files.find((f) => f.path.endsWith('prosliders-block-editor.css'))!;
-  assert.match(blockCss.content, /\.ps-gutenberg-static-overlay/);
-  assert.match(blockCss.content, /\.ps-gutenberg-content-box/);
-  assert.match(blockCss.content, /\.ps-gutenberg-overlay-backdrop/);
+  assert.match(blockCss.content, /\.prosliders-block-editor-wrap\s+\.ps-gutenberg-static-overlay/);
+  assert.match(blockCss.content, /\.prosliders-block-editor-wrap\s+\.ps-gutenberg-content-box/);
+  assert.match(blockCss.content, /\.prosliders-block-editor-wrap\s+\.ps-gutenberg-overlay-backdrop/);
+  assert.match(blockCss.content, /\.prosliders-block-editor-wrap\s+button\.ps-gutenberg-arrow/);
   assert.match(blockCss.content, /overflow-wrap:\s*break-word/);
 
   const adminJs = files.find((f) => f.path.endsWith('prosliders-admin-editor.js'))!;
@@ -535,6 +579,10 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(adminJs.content, /ps-content-box/);
   assert.match(adminJs.content, /ps-safe-guides/);
   assert.match(adminJs.content, /Layout Width Mode/);
+  assert.match(adminJs.content, /Force Full-Width Breakout/);
+  assert.match(adminJs.content, /breakoutContainment/);
+  assert.match(adminJs.content, /Stay Inside Container/);
+  assert.match(adminJs.content, /Force Edge-to-Edge/);
   assert.match(adminJs.content, /ps-segmented/);
   assert.match(adminJs.content, /ps-layer-badge/);
   assert.match(adminJs.content, /Auto-Fit Slide/);
@@ -568,7 +616,13 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(frontendJs.content, /ss-static-overlay/);
   assert.match(frontendJs.content, /ss-content-box/);
   assert.match(frontendJs.content, /--ss-content-max-width/);
-  assert.match(frontendJs.content, /--ps-vw/);
+  assert.match(frontendJs.content, /syncFullWidthBreakout/);
+  assert.match(frontendJs.content, /shouldContainInParent/);
+  assert.match(frontendJs.content, /ps-breakout-active/);
+  assert.match(frontendJs.content, /--ps-breakout-width/);
+  assert.match(frontendJs.content, /--ps-breakout-offset/);
+  assert.match(frontendJs.content, /data-force-fullwidth/);
+  assert.match(frontendJs.content, /data-breakout-containment/);
   assert.match(frontendJs.content, /visibilitychange/);
   assert.match(frontendJs.content, /IntersectionObserver/);
   assert.match(frontendJs.content, /ps-offscreen/);
@@ -585,22 +639,41 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(frontendJs.content, /getLayerShadowStyles/);
   assert.match(frontendJs.content, /getSlideTransitionAnimation/);
   assert.match(frontendJs.content, /ResizeObserver/);
+  assert.match(frontendJs.content, /MutationObserver/);
+  assert.match(frontendJs.content, /setupDynamicObserver/);
+  assert.match(frontendJs.content, /prosliders:init/);
+  assert.match(frontendJs.content, /elementor\/frontend\/init/);
+  assert.match(frontendJs.content, /kadence-column/);
+  assert.match(frontendJs.content, /fusion-layout-column/);
   assert.doesNotMatch(frontendJs.content, /\.innerHTML\s*=/);
 
   const frontendCss = files.find((f) => f.path.endsWith('prosliders-frontend.css'))!;
-  assert.match(frontendCss.content, /\.ss-static-overlay\s*\{[\s\S]*pointer-events:\s*none/);
-  assert.match(frontendCss.content, /\.ss-static-overlay\s+\.ss-layer\s*\{[\s\S]*pointer-events:\s*auto/);
-  assert.match(frontendCss.content, /\.prosliders-root\.alignwide/);
-  assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-fullwidth/);
-  assert.match(frontendCss.content, /margin-left:\s*-50vw/);
-  assert.match(frontendCss.content, /var\(--ps-vw,\s*100vw\)/);
-  assert.match(frontendCss.content, /contain:\s*layout style paint/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+\.ss-static-overlay\s*\{[\s\S]*pointer-events:\s*none/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+\.ss-static-overlay\s+\.ss-layer\s*\{[\s\S]*pointer-events:\s*auto/);
+  assert.match(frontendCss.content, /\.prosliders-root\.alignwide\s*\{[\s\S]*var\(--wp--style--global--wide-size,\s*var\(--ss-theme-wide-width,\s*1280px\)\)/);
+  assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-fullwidth:not\(\.alignfull\):not\(\.alignwide\):not\(\.ps-breakout-active\)/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+img\.ss-media-el/);
+  assert.match(frontendCss.content, /\.prosliders-root\.alignfull:not\(\.ps-breakout-active\):not\(\.ss-layout-boxed\)\s*\{[\s\S]*width:\s*auto/);
+  assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-boxed/);
+  assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-fullwidth\.ps-breakout-active/);
+  assert.match(frontendCss.content, /var\(--ps-breakout-width,\s*100%\)/);
+  assert.match(frontendCss.content, /margin-inline-start:\s*var\(--ps-breakout-offset,\s*0px\)/);
+  // Ensure broken legacy viewport hack is completely removed from frontend CSS
+  assert.doesNotMatch(frontendCss.content, /margin-left:\s*-50vw/);
+  assert.doesNotMatch(frontendCss.content, /left:\s*50%;\s*right:\s*50%/);
+  assert.doesNotMatch(frontendCss.content, /width:\s*100vw/);
+  // Ensure CSS contain moved onto .ss-stage rather than outer .prosliders-root
+  assert.match(frontendCss.content, /\.prosliders-root\s*\{[^}]*min-width:\s*0/);
+  assert.doesNotMatch(frontendCss.content, /\.prosliders-root\s*\{[^}]*contain:/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+\.ss-stage\s*\{[^}]*contain:\s*layout style paint/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+button\.ss-arrow/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+button\.ss-dot/);
   assert.match(frontendCss.content, /\.prosliders-root\.ps-offscreen/);
   assert.match(frontendCss.content, /animation-play-state:\s*paused/);
   assert.match(frontendCss.content, /touch-action:\s*pan-y/);
   assert.match(frontendCss.content, /orientation:\s*landscape/);
-  assert.match(frontendCss.content, /\.ss-content-box/);
-  assert.match(frontendCss.content, /\.prosliders-root \.ss-layer/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+\.ss-content-box/);
+  assert.match(frontendCss.content, /\.prosliders-root\s+\.ss-layer/);
   assert.match(frontendCss.content, /min-height:\s*40px/);
   assert.match(frontendCss.content, /ssTransSlideInNext/);
   assert.match(frontendCss.content, /ssKbIn/);
@@ -647,10 +720,13 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(updaterPhp.content, /Check for updates/);
   assert.match(updaterPhp.content, /'defaultManifestUrl'/);
   assert.match(updaterPhp.content, /'lastDefaultUrl'/);
-  assert.match(adminJs.content, /Google Drive Updates & Auto-Updater/);
+  assert.match(adminJs.content, /Plugin Updates & Auto-Updater/);
   assert.match(adminJs.content, /Check for Updates Now/);
   assert.match(adminJs.content, /Use Bundled Drive URL/);
+  assert.match(adminJs.content, /Use Bundled GitHub Repo/);
+  assert.match(adminJs.content, /Remove Saved Token/);
   assert.match(adminJs.content, /normalizeDriveManifestUrl/);
+  assert.match(adminJs.content, /normalizeGithubRepo/);
   assert.match(adminJs.content, /updater\/check/);
 
   // Toggling includeAdminEditor / includeAutoUpdater off cleanly omits those modules
@@ -948,3 +1024,383 @@ test('googleDrivePublisher builds verified Drive URLs, SHA-256 digests, and mani
     'Standardized Drive manifest URLs and unified Auto-Managed updater settings.'
   );
 });
+
+test('selectOlderVersionedZipFiles selects only older versioned plugin ZIPs', () => {
+  const candidates = [
+    { id: '1', name: 'prosliders.zip', mimeType: 'application/zip' },
+    { id: '2', name: 'prosliders-update-manifest.json', mimeType: 'application/json' },
+    { id: '3', name: 'prosliders-v1.9.5.zip', mimeType: 'application/zip' },
+    { id: '4', name: 'prosliders-v1.9.4.zip', mimeType: 'application/zip' },
+    { id: '5', name: 'prosliders-v1.9.0.zip', mimeType: 'application/zip' },
+    { id: '6', name: 'prosliders-v1.8.0.zip', mimeType: 'application/vnd.google-apps.folder' },
+    { id: '7', name: 'other-plugin-v1.0.0.zip', mimeType: 'application/zip' },
+    { id: '8', name: 'Archived', mimeType: 'application/vnd.google-apps.folder' },
+  ];
+
+  const older = selectOlderVersionedZipFiles(candidates, 'prosliders', '1.9.5');
+  assert.deepEqual(
+    older.map((f) => f.name),
+    ['prosliders-v1.9.4.zip', 'prosliders-v1.9.0.zip']
+  );
+  assert.equal(ARCHIVED_SUBFOLDER_NAME, 'Archived');
+});
+
+test('inspectDriveFolderReleases detects Archived subfolder and lists archived ZIPs', async () => {
+  const originalFetch = globalThis.fetch;
+  const requestedUrls: string[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    requestedUrls.push(url);
+    if (url.includes('rootFolder123')) {
+      return new Response(
+        JSON.stringify({
+          files: [
+            { id: 'm1', name: 'prosliders-update-manifest.json', mimeType: 'application/json' },
+            { id: 'z1', name: 'prosliders.zip', mimeType: 'application/zip' },
+            { id: 'v195', name: 'prosliders-v1.9.5.zip', mimeType: 'application/zip' },
+            { id: 'v194', name: 'prosliders-v1.9.4.zip', mimeType: 'application/zip' },
+            {
+              id: 'archFolder99',
+              name: 'Archived',
+              mimeType: 'application/vnd.google-apps.folder',
+              webViewLink: 'https://drive.google.com/drive/folders/archFolder99',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('archFolder99')) {
+      return new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: 'v193',
+              name: 'prosliders-v1.9.3.zip',
+              mimeType: 'application/zip',
+              size: '51200',
+              modifiedTime: '2026-12-20T10:00:00Z',
+              webViewLink: 'https://drive.google.com/file/d/v193/view',
+            },
+            {
+              id: 'notes1',
+              name: 'README.txt',
+              mimeType: 'text/plain',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('Not found', { status: 404 });
+  }) as typeof fetch;
+
+  try {
+    const inspection = await inspectDriveFolderReleases('tok_123', 'rootFolder123', 'prosliders');
+    assert.equal(inspection.manifestFile?.id, 'm1');
+    assert.equal(inspection.latestZipFile?.id, 'z1');
+    assert.deepEqual(
+      inspection.versionedZipFiles.map((f) => f.id),
+      ['v195', 'v194']
+    );
+    assert.equal(inspection.archivedFolder?.id, 'archFolder99');
+    assert.deepEqual(
+      inspection.archivedZipFiles.map((f) => f.name),
+      ['prosliders-v1.9.3.zip']
+    );
+    assert.equal(requestedUrls.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('publishPluginReleaseToDrive creates Archived subfolder, moves older ZIPs, and preserves publish on partial 403', async () => {
+  const originalFetch = globalThis.fetch;
+  const moveCalls: Array<{ url: string; method: string }> = [];
+  let createdArchivedFolder = false;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+
+    // Multipart uploads (latest zip, versioned zip, manifest update)
+    if (url.includes('/upload/drive/v3/files')) {
+      return new Response(
+        JSON.stringify({ id: url.includes('latestZip1') ? 'latestZip1' : 'uploadedFileId', name: 'uploaded' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Public reader permissions
+    if (url.includes('/permissions')) {
+      return new Response(JSON.stringify({ id: 'perm1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Search for existing Archived folder -> none found
+    if (method === 'GET' && url.includes('drive/v3/files?')) {
+      return new Response(JSON.stringify({ files: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // Create Archived child folder
+    if (method === 'POST' && url.includes('drive/v3/files?')) {
+      const body = JSON.parse(String(init?.body || '{}')) as { name?: string; parents?: string[] };
+      if (body.name === 'Archived' && body.parents?.[0] === 'rootFolder123') {
+        createdArchivedFolder = true;
+        return new Response(
+          JSON.stringify({
+            id: 'newArchivedId',
+            name: 'Archived',
+            webViewLink: 'https://drive.google.com/drive/folders/newArchivedId',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
+    // PATCH move older ZIPs
+    if (method === 'PATCH' && url.includes('addParents=newArchivedId')) {
+      moveCalls.push({ url, method });
+      if (url.includes('/oldZipForbidden?')) {
+        return new Response('Insufficient permissions', { status: 403 });
+      }
+      return new Response(
+        JSON.stringify({ id: 'oldZipOk', name: 'prosliders-v1.9.4.zip' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    return new Response(`Unexpected request: ${method} ${url}`, { status: 500 });
+  }) as typeof fetch;
+
+  try {
+    const steps: string[] = [];
+    const result = await publishPluginReleaseToDrive({
+      accessToken: 'tok_abc',
+      folderId: 'rootFolder123',
+      slug: 'prosliders',
+      pluginName: 'ProSliders',
+      version: '1.9.5',
+      testedUpTo: '6.7',
+      requiresPhp: '8.0',
+      bundledSlidersCount: 2,
+      releaseNotes: 'Test release',
+      keepVersionedArchives: true,
+      existingManifestFileId: 'manifest1',
+      existingLatestZipFileId: 'latestZip1',
+      olderVersionedZipFiles: [
+        { id: 'oldZipOk', name: 'prosliders-v1.9.4.zip', mimeType: 'application/zip' },
+        { id: 'oldZipForbidden', name: 'prosliders-v1.9.3.zip', mimeType: 'application/zip' },
+        { id: 'currZip', name: 'prosliders-v1.9.5.zip', mimeType: 'application/zip' },
+      ],
+      compilePluginZip: async () => ({
+        zipBytes: new TextEncoder().encode('fake-zip-bytes'),
+        buildId: 'deadbeef',
+      }),
+      onStep: (step) => steps.push(step),
+    });
+
+    assert.equal(createdArchivedFolder, true);
+    assert.equal(result.archivedFolderId, 'newArchivedId');
+    assert.equal(result.archivedFilesMoved.length, 1);
+    assert.equal(result.archivedFilesMoved[0].name, 'prosliders-v1.9.4.zip');
+    assert.equal(result.archiveWarnings.length, 1);
+    assert.match(result.archiveWarnings[0], /prosliders-v1\.9\.3\.zip/);
+    assert.equal(moveCalls.length, 2);
+    assert.ok(moveCalls.every((c) => c.url.includes('removeParents=rootFolder123')));
+    assert.ok(steps.includes('archive-old'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('normalizeGitHubRepo accepts owner/repo and HTTPS github.com URLs and rejects untrusted hosts or traversal', () => {
+  const plain = normalizeGitHubRepo('acme/prosliders');
+  assert.equal(plain.ok, true);
+  if (plain.ok) {
+    assert.equal(plain.repo, 'acme/prosliders');
+    assert.equal(plain.wasConverted, false);
+    assert.equal(plain.releasesUrl, 'https://github.com/acme/prosliders/releases');
+    assert.equal(plain.apiUrl, 'https://api.github.com/repos/acme/prosliders/releases/latest');
+  }
+
+  const fromUrl = normalizeGitHubRepo('https://github.com/Acme-Studio/prosliders.git');
+  assert.equal(fromUrl.ok, true);
+  if (fromUrl.ok) {
+    assert.equal(fromUrl.repo, 'Acme-Studio/prosliders');
+    assert.equal(fromUrl.wasConverted, true);
+  }
+
+  const fromReleasesUrl = normalizeGitHubRepo(
+    'https://www.github.com/Acme-Studio/prosliders/releases/latest'
+  );
+  assert.equal(fromReleasesUrl.ok, true);
+  if (fromReleasesUrl.ok) {
+    assert.equal(fromReleasesUrl.repo, 'Acme-Studio/prosliders');
+  }
+
+  const httpRejected = normalizeGitHubRepo('http://github.com/acme/prosliders');
+  assert.equal(httpRejected.ok, false);
+  if (!httpRejected.ok) assert.equal(httpRejected.reason, 'untrusted-host');
+
+  const evilHost = normalizeGitHubRepo('https://evil.example.com/acme/prosliders');
+  assert.equal(evilHost.ok, false);
+  if (!evilHost.ok) assert.equal(evilHost.reason, 'untrusted-host');
+
+  const traversal = normalizeGitHubRepo('acme/../secret');
+  assert.equal(traversal.ok, false);
+
+  const missingRepo = normalizeGitHubRepo('acme');
+  assert.equal(missingRepo.ok, false);
+});
+
+test('wpPluginGenerator emits GitHub Releases primary source, automatic fallback, host allowlists, and token isolation', () => {
+  const projects = createInitialProjects();
+  const sampleManifestUrl = buildDriveManifestDownloadUrl('1AbCdEfGhIjKlMnOpQrStUvWxYz');
+  const files = generateWordPressPluginFiles(projects, {
+    ...DEFAULT_WP_PLUGIN_CONFIG,
+    updateSource: 'github',
+    updateFallbackEnabled: true,
+    githubRepo: 'https://github.com/acme/prosliders-wp.git',
+    updateManifestUrl: sampleManifestUrl,
+  });
+
+  const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
+  assert.match(mainPhp.content, /Update URI:\s+https:\/\/github\.com\/acme\/prosliders-wp/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_SOURCE',\s*'github'/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_FALLBACK',\s*true/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_GITHUB_REPO',\s*'acme\/prosliders-wp'/);
+  // Ensure no baked-in GitHub token constant is ever exported into the plugin ZIP
+  assert.doesNotMatch(mainPhp.content, /define\(\s*'PROSLIDERS_GITHUB_TOKEN'/);
+
+  const updaterPhp = files.find((f) => f.path.endsWith('class-plugin-updater.php'))!;
+  assert.match(updaterPhp.content, /is_trusted_github_url/);
+  assert.match(updaterPhp.content, /api\.github\.com/);
+  assert.match(updaterPhp.content, /objects\.githubusercontent\.com/);
+  assert.match(updaterPhp.content, /release-assets\.githubusercontent\.com/);
+  assert.match(updaterPhp.content, /codeload\.github\.com/);
+  assert.match(updaterPhp.content, /normalize_github_repo/);
+  assert.match(updaterPhp.content, /fetch_github_release/);
+  assert.match(updaterPhp.content, /get_secondary_source/);
+  assert.match(updaterPhp.content, /'fallbackEnabled'/);
+  assert.match(updaterPhp.content, /'usedFallback'/);
+  assert.match(updaterPhp.content, /'hasGithubToken'/);
+  assert.match(updaterPhp.content, /'githubTokenViaConstant'/);
+  assert.match(updaterPhp.content, /PROSLIDERS_GITHUB_TOKEN/);
+  assert.match(updaterPhp.content, /'redirection'\s*=>\s*0/);
+  assert.match(updaterPhp.content, /prosliders_untrusted_redirect_host/);
+  // Token must never be returned raw in get_status_payload()
+  const payloadSection = updaterPhp.content.slice(
+    updaterPhp.content.indexOf('public function get_status_payload')
+  );
+  assert.doesNotMatch(payloadSection, /'githubToken'\s*=>/);
+});
+
+test('buildGitHubReleaseBundleZip and publishPluginReleaseToGitHub package SHA-256 verified releases cleanly', async () => {
+  const sampleZip = new TextEncoder().encode('PK\x03\x04fake-plugin-zip');
+  const { bundleBytes, sha256, releaseBody } = await buildGitHubReleaseBundleZip({
+    slug: 'prosliders',
+    pluginName: 'ProSliders',
+    version: '1.9.7',
+    buildId: 'a1b2c3d4',
+    bundledSlidersCount: 3,
+    releaseNotes: 'Added GitHub Releases updater.',
+    pluginZipBytes: sampleZip,
+  });
+
+  assert.match(sha256, /^[a-f0-9]{64}$/);
+  assert.match(releaseBody, new RegExp(`SHA-256: ${sha256}`));
+  assert.match(releaseBody, /Build ID: a1b2c3d4/);
+
+  const zip = await JSZip.loadAsync(bundleBytes);
+  assert.ok(zip.file('prosliders.zip'));
+  assert.ok(zip.file('prosliders-v1.9.7.zip'));
+  assert.ok(zip.file('SHA256SUMS.txt'));
+  assert.ok(zip.file('RELEASE-NOTES.md'));
+
+  const newReleaseUrl = buildGitHubNewReleaseUrl({
+    repoInput: 'acme/prosliders',
+    pluginName: 'ProSliders',
+    version: '1.9.7',
+    buildId: 'a1b2c3d4',
+    sha256,
+    slug: 'prosliders',
+    bundledSlidersCount: 3,
+    releaseNotes: 'Added GitHub Releases updater.',
+  });
+  assert.ok(newReleaseUrl?.startsWith('https://github.com/acme/prosliders/releases/new?'));
+
+  // Mock GitHub Releases API for direct Studio publish
+  const originalFetch = globalThis.fetch;
+  const uploadedNames: string[] = [];
+  let createdTag = '';
+  let sentBody = '';
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    const method = (init?.method || 'GET').toUpperCase();
+
+    if (method === 'GET' && url.includes('/releases/tags/v1.9.7')) {
+      return new Response('Not Found', { status: 404 });
+    }
+    if (method === 'POST' && url.endsWith('/repos/acme/prosliders/releases')) {
+      const body = JSON.parse(String(init?.body || '{}')) as { tag_name: string; body: string };
+      createdTag = body.tag_name;
+      sentBody = body.body;
+      return new Response(
+        JSON.stringify({
+          id: 9001,
+          html_url: 'https://github.com/acme/prosliders/releases/tag/v1.9.7',
+          upload_url: 'https://uploads.github.com/repos/acme/prosliders/releases/9001/assets{?name,label}',
+          published_at: '2026-12-23T20:00:00Z',
+          assets: [],
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (method === 'POST' && url.startsWith('https://uploads.github.com/repos/acme/prosliders/releases/9001/assets')) {
+      const parsed = new URL(url);
+      uploadedNames.push(parsed.searchParams.get('name') || '');
+      return new Response(JSON.stringify({ id: 55 }), {
+        status: 201,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response(`Unexpected GitHub call: ${method} ${url}`, { status: 500 });
+  }) as typeof fetch;
+
+  try {
+    const steps: string[] = [];
+    const pub = await publishPluginReleaseToGitHub({
+      repoInput: 'https://github.com/acme/prosliders',
+      token: 'github_pat_test_123',
+      slug: 'prosliders',
+      pluginName: 'ProSliders',
+      version: '1.9.7',
+      bundledSlidersCount: 3,
+      releaseNotes: 'Direct publish test',
+      keepVersionedArchives: true,
+      compilePluginZip: async () => ({
+        zipBytes: sampleZip,
+        buildId: 'a1b2c3d4',
+      }),
+      onStep: (s) => steps.push(s),
+    });
+
+    assert.equal(createdTag, 'v1.9.7');
+    assert.match(sentBody, new RegExp(`SHA-256: ${pub.sha256}`));
+    assert.deepEqual(uploadedNames, ['prosliders.zip', 'prosliders-v1.9.7.zip']);
+    assert.equal(pub.releaseUrl, 'https://github.com/acme/prosliders/releases/tag/v1.9.7');
+    assert.deepEqual(steps, ['compile-and-hash', 'prepare-release', 'upload-assets', 'upload-assets']);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+

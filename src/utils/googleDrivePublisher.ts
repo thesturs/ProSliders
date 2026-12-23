@@ -1,5 +1,10 @@
+export type UpdateSource = 'google-drive' | 'github';
+
 export interface DriveUpdaterSettings {
   enabled: boolean;
+  updateSource: UpdateSource;
+  fallbackEnabled: boolean;
+  githubRepo: string;
   driveFolderId: string;
   driveFolderName: string;
   manifestFileId: string;
@@ -15,12 +20,21 @@ export interface DriveUpdaterSettings {
   lastPublishedSha256: string;
   lastPublishedZipSize: number;
   lastFolderWebViewLink: string;
+  lastGithubPublishedVersion: string;
+  lastGithubPublishedTag: string;
+  lastGithubPublishedAt: string;
+  lastGithubPublishedSha256: string;
+  lastGithubPublishedZipSize: number;
+  lastGithubReleaseUrl: string;
 }
 
 export const DRIVE_UPDATER_STORAGE_KEY = 'prosliders_drive_updater_v1';
 
 export const DEFAULT_DRIVE_UPDATER_SETTINGS: DriveUpdaterSettings = {
   enabled: true,
+  updateSource: 'google-drive',
+  fallbackEnabled: false,
+  githubRepo: '',
   driveFolderId: '',
   driveFolderName: '',
   manifestFileId: '',
@@ -36,6 +50,12 @@ export const DEFAULT_DRIVE_UPDATER_SETTINGS: DriveUpdaterSettings = {
   lastPublishedSha256: '',
   lastPublishedZipSize: 0,
   lastFolderWebViewLink: '',
+  lastGithubPublishedVersion: '',
+  lastGithubPublishedTag: '',
+  lastGithubPublishedAt: '',
+  lastGithubPublishedSha256: '',
+  lastGithubPublishedZipSize: 0,
+  lastGithubReleaseUrl: '',
 };
 
 export interface DriveReleaseManifest {
@@ -54,9 +74,13 @@ export interface DriveReleaseManifest {
   folder_url?: string;
 }
 
+export const ARCHIVED_SUBFOLDER_NAME = 'Archived';
+const GOOGLE_DRIVE_FOLDER_MIME = 'application/vnd.google-apps.folder';
+
 export interface DriveFileSummary {
   id: string;
   name: string;
+  mimeType?: string;
   modifiedTime?: string;
   size?: string;
   webViewLink?: string;
@@ -66,6 +90,8 @@ export interface DriveFolderInspection {
   manifestFile: DriveFileSummary | null;
   latestZipFile: DriveFileSummary | null;
   versionedZipFiles: DriveFileSummary[];
+  archivedFolder: DriveFileSummary | null;
+  archivedZipFiles: DriveFileSummary[];
 }
 
 export class DriveAuthExpiredError extends Error {
@@ -81,6 +107,30 @@ export function sanitizePluginSlug(slug: string): string {
 
 export function validateSemanticVersion(version: string): boolean {
   return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version.trim());
+}
+
+/**
+ * Selects older root-level versioned plugin ZIPs (`<slug>-v*.zip`) that should be moved
+ * into the `Archived` subfolder when publishing `currentVersion`.
+ * Never matches `<slug>.zip`, `<slug>-update-manifest.json`, folders, or the current version ZIP.
+ */
+export function selectOlderVersionedZipFiles(
+  files: DriveFileSummary[],
+  slugInput: string,
+  currentVersion: string
+): DriveFileSummary[] {
+  const slug = sanitizePluginSlug(slugInput);
+  const versionedPrefix = `${slug}-v`;
+  const currentVersionedName = `${slug}-v${currentVersion.trim()}.zip`.toLowerCase();
+
+  return files.filter((f) => {
+    if (!f || !f.id || !f.name) return false;
+    if (f.mimeType === GOOGLE_DRIVE_FOLDER_MIME) return false;
+    const lower = f.name.toLowerCase();
+    if (!lower.startsWith(versionedPrefix) || !lower.endsWith('.zip')) return false;
+    if (lower === currentVersionedName) return false;
+    return true;
+  });
 }
 
 export function buildDriveManifestDownloadUrl(fileId: string): string {
@@ -201,6 +251,129 @@ export function isValidDriveManifestUrl(url: string): boolean {
   return result.ok;
 }
 
+export type GitHubRepoNormalizationResult =
+  | {
+      ok: true;
+      repo: string;
+      owner: string;
+      name: string;
+      releasesUrl: string;
+      apiUrl: string;
+      wasConverted: boolean;
+    }
+  | {
+      ok: false;
+      reason: 'empty' | 'untrusted-host' | 'invalid-repo';
+      message: string;
+    };
+
+const GITHUB_OWNER_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/;
+const GITHUB_REPO_REGEX = /^[a-zA-Z0-9._-]{1,100}$/;
+
+/**
+ * Normalizes a GitHub repository reference from either `owner/repo` or a GitHub HTTPS URL
+ * (e.g. `https://github.com/owner/repo`, `https://github.com/owner/repo/releases`) into
+ * canonical `owner/repo` form with strict host and identifier validation.
+ */
+export function normalizeGitHubRepo(rawInput: string): GitHubRepoNormalizationResult {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      reason: 'empty',
+      message: 'Enter a GitHub repository (owner/repo) or HTTPS github.com link.',
+    };
+  }
+
+  let owner = '';
+  let name = '';
+
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return {
+        ok: false,
+        reason: 'invalid-repo',
+        message: 'Enter a valid GitHub repository (owner/repo) or HTTPS github.com URL.',
+      };
+    }
+
+    if (parsed.protocol !== 'https:') {
+      return {
+        ok: false,
+        reason: 'untrusted-host',
+        message: 'GitHub repository URLs must use HTTPS (https://github.com/owner/repo).',
+      };
+    }
+
+    const host = parsed.hostname.toLowerCase();
+    if (host !== 'github.com' && host !== 'www.github.com') {
+      return {
+        ok: false,
+        reason: 'untrusted-host',
+        message: 'Only github.com repository URLs or owner/repo identifiers are allowed.',
+      };
+    }
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length < 2) {
+      return {
+        ok: false,
+        reason: 'invalid-repo',
+        message: 'Include both owner and repository name (e.g. https://github.com/owner/repo).',
+      };
+    }
+    owner = segments[0];
+    name = segments[1].replace(/\.git$/i, '');
+  } else {
+    let cleaned = trimmed.replace(/^\/+|\/+$/g, '');
+    if (/^(?:www\.)?github\.com\//i.test(cleaned)) {
+      cleaned = cleaned.replace(/^(?:www\.)?github\.com\//i, '');
+    }
+    const segments = cleaned.split('/').filter(Boolean);
+    if (segments.length < 2) {
+      return {
+        ok: false,
+        reason: 'invalid-repo',
+        message: 'Use owner/repo format (for example, acme/prosliders) or paste a github.com URL.',
+      };
+    }
+    owner = segments[0];
+    name = segments[1].replace(/\.git$/i, '');
+  }
+
+  if (
+    !GITHUB_OWNER_REGEX.test(owner) ||
+    !GITHUB_REPO_REGEX.test(name) ||
+    name === '.' ||
+    name === '..' ||
+    name.includes('..')
+  ) {
+    return {
+      ok: false,
+      reason: 'invalid-repo',
+      message: 'Invalid GitHub owner or repository name. Use letters, numbers, hyphens, dots, or underscores (owner/repo).',
+    };
+  }
+
+  const repo = `${owner}/${name}`;
+  return {
+    ok: true,
+    repo,
+    owner,
+    name,
+    releasesUrl: `https://github.com/${owner}/${name}/releases`,
+    apiUrl: `https://api.github.com/repos/${owner}/${name}/releases/latest`,
+    wasConverted: repo !== trimmed,
+  };
+}
+
+export function isValidGitHubRepo(input: string): boolean {
+  return normalizeGitHubRepo(input).ok;
+}
+
 export async function computeSha256Hex(bytes: Uint8Array): Promise<string> {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
@@ -255,6 +428,10 @@ export function loadDriveUpdaterSettings(): DriveUpdaterSettings {
     return {
       ...DEFAULT_DRIVE_UPDATER_SETTINGS,
       enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+      updateSource: parsed.updateSource === 'github' ? 'github' : 'google-drive',
+      fallbackEnabled:
+        typeof parsed.fallbackEnabled === 'boolean' ? parsed.fallbackEnabled : false,
+      githubRepo: typeof parsed.githubRepo === 'string' ? parsed.githubRepo : '',
       driveFolderId: typeof parsed.driveFolderId === 'string' ? parsed.driveFolderId : '',
       driveFolderName: typeof parsed.driveFolderName === 'string' ? parsed.driveFolderName : '',
       manifestFileId: typeof parsed.manifestFileId === 'string' ? parsed.manifestFileId : '',
@@ -280,6 +457,25 @@ export function loadDriveUpdaterSettings(): DriveUpdaterSettings {
           : 0,
       lastFolderWebViewLink:
         typeof parsed.lastFolderWebViewLink === 'string' ? parsed.lastFolderWebViewLink : '',
+      lastGithubPublishedVersion:
+        typeof parsed.lastGithubPublishedVersion === 'string'
+          ? parsed.lastGithubPublishedVersion
+          : '',
+      lastGithubPublishedTag:
+        typeof parsed.lastGithubPublishedTag === 'string' ? parsed.lastGithubPublishedTag : '',
+      lastGithubPublishedAt:
+        typeof parsed.lastGithubPublishedAt === 'string' ? parsed.lastGithubPublishedAt : '',
+      lastGithubPublishedSha256:
+        typeof parsed.lastGithubPublishedSha256 === 'string'
+          ? parsed.lastGithubPublishedSha256
+          : '',
+      lastGithubPublishedZipSize:
+        typeof parsed.lastGithubPublishedZipSize === 'number' &&
+        Number.isFinite(parsed.lastGithubPublishedZipSize)
+          ? parsed.lastGithubPublishedZipSize
+          : 0,
+      lastGithubReleaseUrl:
+        typeof parsed.lastGithubReleaseUrl === 'string' ? parsed.lastGithubReleaseUrl : '',
     };
   } catch {
     return { ...DEFAULT_DRIVE_UPDATER_SETTINGS };
@@ -324,9 +520,9 @@ export async function inspectDriveFolderReleases(
     `https://www.googleapis.com/drive/v3/files?` +
     new URLSearchParams({
       q,
-      fields: 'files(id,name,modifiedTime,size,webViewLink)',
+      fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)',
       orderBy: 'modifiedTime desc',
-      pageSize: '50',
+      pageSize: '100',
       supportsAllDrives: 'true',
       includeItemsFromAllDrives: 'true',
     }).toString();
@@ -343,13 +539,152 @@ export async function inspectDriveFolderReleases(
   const latestZipName = `${slug}.zip`;
   const versionedPrefix = `${slug}-v`;
 
-  const manifestFile = files.find((f) => f.name === manifestName) || null;
-  const latestZipFile = files.find((f) => f.name === latestZipName) || null;
-  const versionedZipFiles = files.filter(
-    (f) => f.name.startsWith(versionedPrefix) && f.name.endsWith('.zip')
-  );
+  const nonFolderFiles = files.filter((f) => f.mimeType !== GOOGLE_DRIVE_FOLDER_MIME);
+  const childFolders = files.filter((f) => f.mimeType === GOOGLE_DRIVE_FOLDER_MIME);
 
-  return { manifestFile, latestZipFile, versionedZipFiles };
+  const manifestFile = nonFolderFiles.find((f) => f.name === manifestName) || null;
+  const latestZipFile = nonFolderFiles.find((f) => f.name === latestZipName) || null;
+  const versionedZipFiles = nonFolderFiles.filter((f) => {
+    const lower = f.name.toLowerCase();
+    return lower.startsWith(versionedPrefix) && lower.endsWith('.zip');
+  });
+
+  const archivedFolder =
+    childFolders.find((f) => f.name === ARCHIVED_SUBFOLDER_NAME) ||
+    childFolders.find((f) => f.name.toLowerCase() === ARCHIVED_SUBFOLDER_NAME.toLowerCase()) ||
+    null;
+
+  let archivedZipFiles: DriveFileSummary[] = [];
+  if (archivedFolder) {
+    const archivedQ = `'${escapeDriveQueryValue(archivedFolder.id)}' in parents and trashed = false`;
+    const archivedUrl =
+      `https://www.googleapis.com/drive/v3/files?` +
+      new URLSearchParams({
+        q: archivedQ,
+        fields: 'files(id,name,mimeType,modifiedTime,size,webViewLink)',
+        orderBy: 'modifiedTime desc',
+        pageSize: '100',
+        supportsAllDrives: 'true',
+        includeItemsFromAllDrives: 'true',
+      }).toString();
+
+    const archivedRes = await driveFetch(archivedUrl, accessToken);
+    if (archivedRes.ok) {
+      const archivedData = (await archivedRes.json()) as { files?: DriveFileSummary[] };
+      const rawArchived = Array.isArray(archivedData.files) ? archivedData.files : [];
+      archivedZipFiles = rawArchived.filter(
+        (f) =>
+          f.mimeType !== GOOGLE_DRIVE_FOLDER_MIME &&
+          f.name.toLowerCase().endsWith('.zip')
+      );
+    }
+  }
+
+  return {
+    manifestFile,
+    latestZipFile,
+    versionedZipFiles,
+    archivedFolder,
+    archivedZipFiles,
+  };
+}
+
+export async function findOrCreateArchivedSubfolder(
+  accessToken: string,
+  parentFolderId: string,
+  existingArchivedFolderId?: string
+): Promise<{ id: string; name: string; webViewLink: string; created: boolean }> {
+  const knownId = existingArchivedFolderId?.trim();
+  if (knownId) {
+    return {
+      id: knownId,
+      name: ARCHIVED_SUBFOLDER_NAME,
+      webViewLink: buildDriveFolderUrl(knownId),
+      created: false,
+    };
+  }
+
+  const q =
+    `'${escapeDriveQueryValue(parentFolderId)}' in parents and ` +
+    `mimeType = '${GOOGLE_DRIVE_FOLDER_MIME}' and ` +
+    `name = '${escapeDriveQueryValue(ARCHIVED_SUBFOLDER_NAME)}' and trashed = false`;
+  const searchUrl =
+    `https://www.googleapis.com/drive/v3/files?` +
+    new URLSearchParams({
+      q,
+      fields: 'files(id,name,webViewLink)',
+      pageSize: '10',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    }).toString();
+
+  const searchRes = await driveFetch(searchUrl, accessToken);
+  if (searchRes.ok) {
+    const searchData = (await searchRes.json()) as { files?: DriveFileSummary[] };
+    const match = Array.isArray(searchData.files) ? searchData.files[0] : undefined;
+    if (match?.id) {
+      return {
+        id: match.id,
+        name: match.name || ARCHIVED_SUBFOLDER_NAME,
+        webViewLink: match.webViewLink || buildDriveFolderUrl(match.id),
+        created: false,
+      };
+    }
+  }
+
+  const createRes = await driveFetch(
+    'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink&supportsAllDrives=true',
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: JSON.stringify({
+        name: ARCHIVED_SUBFOLDER_NAME,
+        mimeType: GOOGLE_DRIVE_FOLDER_MIME,
+        parents: [parentFolderId],
+      }),
+    }
+  );
+  if (!createRes.ok) {
+    const errText = await createRes.text().catch(() => '');
+    throw new Error(
+      `Could not create "${ARCHIVED_SUBFOLDER_NAME}" subfolder (${createRes.status}): ${errText || createRes.statusText}`
+    );
+  }
+  const created = (await createRes.json()) as { id: string; name: string; webViewLink?: string };
+  return {
+    id: created.id,
+    name: created.name || ARCHIVED_SUBFOLDER_NAME,
+    webViewLink: created.webViewLink || buildDriveFolderUrl(created.id),
+    created: true,
+  };
+}
+
+export async function moveDriveFileToFolder(
+  accessToken: string,
+  fileId: string,
+  fromFolderId: string,
+  toFolderId: string
+): Promise<DriveFileSummary> {
+  const endpoint =
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?` +
+    new URLSearchParams({
+      addParents: toFolderId,
+      removeParents: fromFolderId,
+      fields: 'id,name,modifiedTime,size,webViewLink',
+      supportsAllDrives: 'true',
+    }).toString();
+
+  const res = await driveFetch(endpoint, accessToken, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+    body: '{}',
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`Could not move file (${res.status}): ${errText || res.statusText}`);
+  }
+  return (await res.json()) as DriveFileSummary;
 }
 
 export async function createDriveReleaseFolder(
@@ -500,7 +835,8 @@ export type PublishStepId =
   | 'reserve-manifest'
   | 'compile-and-hash'
   | 'upload-zip'
-  | 'publish-manifest';
+  | 'publish-manifest'
+  | 'archive-old';
 
 export interface PublishToDriveResult {
   manifestFileId: string;
@@ -513,6 +849,10 @@ export interface PublishToDriveResult {
   publishedAt: string;
   folderUrl: string;
   manifest: DriveReleaseManifest;
+  archivedFolderId?: string;
+  archivedFolderUrl?: string;
+  archivedFilesMoved: DriveFileSummary[];
+  archiveWarnings: string[];
 }
 
 export async function publishPluginReleaseToDrive(params: {
@@ -529,6 +869,8 @@ export async function publishPluginReleaseToDrive(params: {
   existingManifestFileId?: string;
   existingLatestZipFileId?: string;
   existingVersionedZipFileId?: string;
+  existingArchivedFolderId?: string;
+  olderVersionedZipFiles?: DriveFileSummary[];
   compilePluginZip: (manifestUrl: string) => Promise<{ zipBytes: Uint8Array; buildId: string }>;
   onStep?: (step: PublishStepId, message: string) => void;
 }): Promise<PublishToDriveResult> {
@@ -585,7 +927,7 @@ export async function publishPluginReleaseToDrive(params: {
 
   let versionedZipFileId: string | undefined;
   if (params.keepVersionedArchives) {
-    params.onStep?.('upload-zip', `Saving archive copy ${versionedZipName}...`);
+    params.onStep?.('upload-zip', `Saving versioned copy ${versionedZipName}...`);
     const uploadedArchive = await uploadMultipartToDrive({
       accessToken: params.accessToken,
       fileId: params.existingVersionedZipFileId || undefined,
@@ -627,6 +969,85 @@ export async function publishPluginReleaseToDrive(params: {
   });
   await ensurePublicLinkReader(params.accessToken, manifestFileId);
 
+  // Step 5: Automatically move older root-level versioned plugin ZIPs into the "Archived" subfolder.
+  let archivedFolderId: string | undefined = params.existingArchivedFolderId?.trim() || undefined;
+  let archivedFolderUrl: string | undefined = archivedFolderId
+    ? buildDriveFolderUrl(archivedFolderId)
+    : undefined;
+  const archivedFilesMoved: DriveFileSummary[] = [];
+  const archiveWarnings: string[] = [];
+
+  let candidatesToArchive: DriveFileSummary[];
+  if (Array.isArray(params.olderVersionedZipFiles)) {
+    candidatesToArchive = selectOlderVersionedZipFiles(
+      params.olderVersionedZipFiles,
+      slug,
+      params.version
+    );
+  } else {
+    try {
+      const inspected = await inspectDriveFolderReleases(
+        params.accessToken,
+        params.folderId,
+        slug
+      );
+      if (!archivedFolderId && inspected.archivedFolder?.id) {
+        archivedFolderId = inspected.archivedFolder.id;
+        archivedFolderUrl =
+          inspected.archivedFolder.webViewLink || buildDriveFolderUrl(inspected.archivedFolder.id);
+      }
+      candidatesToArchive = selectOlderVersionedZipFiles(
+        inspected.versionedZipFiles,
+        slug,
+        params.version
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) throw err;
+      candidatesToArchive = [];
+      archiveWarnings.push(
+        `Release published, but could not scan older versions for archiving: ${err instanceof Error ? err.message : 'Unknown error'}`
+      );
+    }
+  }
+
+  if (candidatesToArchive.length > 0) {
+    params.onStep?.(
+      'archive-old',
+      `Moving ${candidatesToArchive.length} older version${candidatesToArchive.length === 1 ? '' : 's'} into ${ARCHIVED_SUBFOLDER_NAME}...`
+    );
+    try {
+      const archivedFolder = await findOrCreateArchivedSubfolder(
+        params.accessToken,
+        params.folderId,
+        archivedFolderId
+      );
+      archivedFolderId = archivedFolder.id;
+      archivedFolderUrl = archivedFolder.webViewLink;
+
+      for (const oldFile of candidatesToArchive) {
+        try {
+          const moved = await moveDriveFileToFolder(
+            params.accessToken,
+            oldFile.id,
+            params.folderId,
+            archivedFolder.id
+          );
+          archivedFilesMoved.push(moved);
+        } catch (err) {
+          if (err instanceof DriveAuthExpiredError) throw err;
+          archiveWarnings.push(
+            `Could not move "${oldFile.name}" into ${ARCHIVED_SUBFOLDER_NAME} (it may have been uploaded outside ProSliders Studio and need to be moved manually in Google Drive).`
+          );
+        }
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) throw err;
+      archiveWarnings.push(
+        `Release published, but could not prepare the "${ARCHIVED_SUBFOLDER_NAME}" subfolder: ${err instanceof Error ? err.message : 'Unknown error'}`
+      );
+    }
+  }
+
   return {
     manifestFileId,
     manifestUrl,
@@ -638,6 +1059,10 @@ export async function publishPluginReleaseToDrive(params: {
     publishedAt,
     folderUrl,
     manifest,
+    archivedFolderId,
+    archivedFolderUrl,
+    archivedFilesMoved,
+    archiveWarnings,
   };
 }
 
