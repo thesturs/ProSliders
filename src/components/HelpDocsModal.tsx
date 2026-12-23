@@ -162,64 +162,65 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                 <p>
                   Distribute compiled ProSliders plugin ZIPs via <strong>Google Drive</strong>,{' '}
                   <strong>GitHub Releases</strong>, or both together with{' '}
-                  <strong>automatic fallback</strong> so every installed WordPress site can detect,
-                  verify, and apply updates natively from{' '}
-                  <strong>Plugins → Installed Plugins</strong>.
+                  <strong>Automatic Fallback to Secondary Source</strong> so every installed
+                  WordPress {WP_TESTED_UP_TO}+ site verifies SHA-256 integrity and upgrades natively
+                  from <strong>Plugins → Installed Plugins</strong>.
                 </p>
                 <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
                   <li>
-                    <strong>Choose Primary Source &amp; Optional Fallback:</strong> Under both{' '}
-                    <strong>WP Plugin → Package &amp; Code</strong> and{' '}
-                    <strong>WP Plugin → Releases &amp; Updates</strong>, pick{' '}
+                    <strong>Choose Primary Source &amp; Automatic Fallback:</strong> Open{' '}
+                    <strong>WP Plugin → Releases &amp; Updates</strong> to select{' '}
                     <strong>Google Drive</strong> or <strong>GitHub Releases</strong> as the primary
-                    update source. Check <strong>Automatic fallback</strong> if you configure both
-                    sources so WordPress automatically tries the secondary source whenever the
-                    primary feed is unreachable.
+                    WordPress update source and toggle{' '}
+                    <strong>Automatic Fallback to Secondary Source</strong>. Switch between the{' '}
+                    <strong>Google Drive</strong> and <strong>GitHub Releases</strong> workspace
+                    tabs anytime to configure or publish on either channel.
                   </li>
                   <li>
-                    <strong>Publishing via Google Drive:</strong> Open{' '}
-                    <strong>WP Plugin → Releases &amp; Updates → Google Drive</strong>, sign in with
-                    Google (tokens stay strictly in browser memory), pick a folder via Google
-                    Picker, and click <strong>Publish to Drive</strong>. Studio compiles the plugin
-                    ZIP, computes a <code className="font-mono text-xs">SHA-256</code> digest,
-                    updates <code className="font-mono text-xs">prosliders-update-manifest.json</code>{' '}
-                    in place, and automatically moves older versioned ZIPs (
+                    <strong>Publishing via Google Drive:</strong> In the{' '}
+                    <strong>Google Drive</strong> workspace tab, sign in with Google (tokens stay
+                    strictly in browser memory), pick a folder via Google Picker, and click{' '}
+                    <strong>Publish to Google Drive</strong>. Studio compiles the plugin ZIP,
+                    computes a <code className="font-mono text-xs">SHA-256</code> digest, updates{' '}
+                    <code className="font-mono text-xs">prosliders-update-manifest.json</code> in
+                    place, and moves older versioned ZIPs (
                     <code className="font-mono text-xs">prosliders-v*.zip</code>) into an{' '}
                     <code className="font-mono text-xs">Archived</code> subfolder.
                   </li>
                   <li>
-                    <strong>Publishing via GitHub Releases:</strong> Open{' '}
-                    <strong>WP Plugin → Releases &amp; Updates → GitHub Releases</strong> and enter
-                    your repository (<code className="font-mono text-xs">owner/repo</code> or any{' '}
-                    <code className="font-mono text-xs">https://github.com/owner/repo</code> URL).
-                    Click <strong>Download Release Bundle (.zip)</strong> to export{' '}
-                    <code className="font-mono text-xs">prosliders.zip</code>,{' '}
-                    <code className="font-mono text-xs">SHA256SUMS.txt</code>, and{' '}
-                    <code className="font-mono text-xs">RELEASE-NOTES.md</code> (with a pre-filled{' '}
-                    <strong>Open New GitHub Release</strong> link), or enter an in-memory fine-grained
-                    GitHub token (with <em>Contents: Read &amp; Write</em>) to click{' '}
-                    <strong>Publish to GitHub</strong> directly from Studio.
+                    <strong>Publishing via GitHub Releases:</strong> In the{' '}
+                    <strong>GitHub Releases</strong> workspace tab, enter your repository (
+                    <code className="font-mono text-xs">owner/repo</code> or HTTPS URL), optionally
+                    specify a custom <strong>ZIP Asset Name</strong>, enable{' '}
+                    <strong>pre-release</strong> tracking if desired, and click{' '}
+                    <strong>Check Releases</strong> to inspect recent releases. Click{' '}
+                    <strong>Download Release Bundle (.zip)</strong> for manual upload (with a
+                    pre-filled <strong>Open New GitHub Release</strong> link), or enter an in-memory
+                    fine-grained GitHub token (<em>Contents: Read &amp; Write</em>) to click{' '}
+                    <strong>Publish to GitHub Releases</strong> directly from Studio.
                   </li>
                   <li>
-                    <strong>Public &amp; Private GitHub Repositories:</strong> Public repositories
-                    work automatically on WordPress with zero authentication. For private GitHub
-                    repositories, open <strong>WP Admin → ProSliders → Updates</strong> and save a
-                    read-only token (or define{' '}
-                    <code className="font-mono text-xs">PROSLIDERS_GITHUB_TOKEN</code> in{' '}
-                    <code className="font-mono text-xs">wp-config.php</code>). Tokens are never
-                    exported inside plugin ZIPs, never returned to the browser, and never forwarded
-                    across GitHub object-storage redirects.
+                    <strong>Public Repos, Private Repos &amp; wp-config.php Constants:</strong>{' '}
+                    Public GitHub repositories work with zero authentication. For private
+                    repositories or automated deployments, copy the generated{' '}
+                    <code className="font-mono text-xs">wp-config.php</code> constants snippet (
+                    <code className="font-mono text-xs">PROSLIDERS_UPDATE_SOURCE</code>,{' '}
+                    <code className="font-mono text-xs">PROSLIDERS_GITHUB_REPO</code>,{' '}
+                    <code className="font-mono text-xs">PROSLIDERS_GITHUB_ASSET</code>,{' '}
+                    <code className="font-mono text-xs">PROSLIDERS_GITHUB_PRERELEASES</code>,{' '}
+                    <code className="font-mono text-xs">PROSLIDERS_REQUIRE_SHA256</code>,{' '}
+                    <code className="font-mono text-xs">PROSLIDERS_GITHUB_TOKEN</code>) or configure
+                    the read-only token inside <strong>WP Admin → ProSliders → Updates</strong>.
+                    Tokens are never exported inside plugin ZIPs and never forwarded across CDN
+                    redirects.
                   </li>
                   <li>
                     <strong>Updating Inside WordPress:</strong> On{' '}
-                    <strong>Plugins → Installed Plugins</strong>, use the{' '}
-                    <strong>Check for updates</strong> link right on the ProSliders row for an
-                    immediate check with a native status notice, use{' '}
-                    <strong>Open ProSliders</strong> to jump straight to the builder, or click{' '}
-                    <strong>Enable auto-updates</strong> for hands-free background updates.
-                    WordPress enforces strict HTTPS host allowlists, verifies the ZIP archive
-                    header, and checks the <code className="font-mono text-xs">SHA-256</code> digest
-                    whenever present before extracting.
+                    <strong>Plugins → Installed Plugins</strong>, use{' '}
+                    <strong>Check for updates</strong> on the ProSliders row for an instant check,
+                    or click <strong>Enable auto-updates</strong> for hands-free background updates.
+                    Enable <strong>Require SHA-256 checksum verification</strong> if you want
+                    WordPress to reject any unsigned package before extracting.
                   </li>
                 </ol>
               </>

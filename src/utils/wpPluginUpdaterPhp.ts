@@ -366,6 +366,23 @@ final class ProSliders_Plugin_Updater {
         return $owner . '/' . $repo;
     }
 
+    public static function sanitize_github_asset_name( $raw ) {
+        $trimmed = trim( (string) $raw );
+        if ( '' === $trimmed ) {
+            return '';
+        }
+        $base = basename( str_replace( '\\\\', '/', $trimmed ) );
+        $cleaned = preg_replace( '/[^a-zA-Z0-9._-]/', '-', $base );
+        $cleaned = preg_replace( '/\\.{2,}/', '.', (string) $cleaned );
+        if ( '' === $cleaned || '.' === $cleaned || '.zip' === strtolower( $cleaned ) ) {
+            return '';
+        }
+        if ( '.zip' !== strtolower( substr( $cleaned, -4 ) ) ) {
+            $cleaned .= '.zip';
+        }
+        return $cleaned;
+    }
+
     public static function normalize_drive_manifest_url( $url ) {
         $url = trim( (string) $url );
         if ( '' === $url ) {
@@ -478,91 +495,136 @@ final class ProSliders_Plugin_Updater {
             }
         }
 
+        $baked_github_asset = defined( 'PROSLIDERS_DEFAULT_GITHUB_ASSET' )
+            ? self::sanitize_github_asset_name( PROSLIDERS_DEFAULT_GITHUB_ASSET )
+            : '';
+
+        $baked_github_prereleases = defined( 'PROSLIDERS_DEFAULT_GITHUB_PRERELEASES' )
+            ? (bool) PROSLIDERS_DEFAULT_GITHUB_PRERELEASES
+            : false;
+
+        $baked_require_sha256 = defined( 'PROSLIDERS_DEFAULT_REQUIRE_SHA256' )
+            ? (bool) PROSLIDERS_DEFAULT_REQUIRE_SHA256
+            : false;
+
         $defaults = array(
-            'enabled'               => true,
-            'source'                => $baked_source,
-            'fallbackEnabled'       => $baked_fallback,
-            'activeSource'          => $baked_source,
-            'usedFallback'          => false,
-            'manifestUrl'           => $baked_default,
-            'githubRepo'            => $baked_github_repo,
-            'githubToken'           => '',
-            'lastDefaultSource'     => $baked_source,
-            'lastDefaultUrl'        => $baked_default,
-            'lastDefaultGithubRepo' => $baked_github_repo,
-            'lastCheckedAt'         => '',
-            'lastStatus'            => 'idle',
-            'lastError'             => '',
-            'remoteVersion'         => '',
-            'remoteBuildId'         => '',
-            'remoteSha256'          => '',
-            'remoteUpdatedAt'       => '',
-            'remoteChangelog'       => '',
+            'enabled'                => true,
+            'source'                 => $baked_source,
+            'fallbackEnabled'        => $baked_fallback,
+            'activeSource'           => $baked_source,
+            'usedFallback'           => false,
+            'manifestUrl'            => $baked_default,
+            'githubRepo'             => $baked_github_repo,
+            'githubAssetName'        => $baked_github_asset,
+            'allowGithubPrereleases' => $baked_github_prereleases,
+            'requireSha256'          => $baked_require_sha256,
+            'githubToken'            => '',
+            'lastDefaultSource'      => $baked_source,
+            'lastDefaultUrl'         => $baked_default,
+            'lastDefaultGithubRepo'  => $baked_github_repo,
+            'lastCheckedAt'          => '',
+            'lastStatus'             => 'idle',
+            'lastError'              => '',
+            'remoteVersion'          => '',
+            'remoteBuildId'          => '',
+            'remoteSha256'           => '',
+            'remoteUpdatedAt'        => '',
+            'remoteChangelog'        => '',
         );
 
         $stored = get_option( PROSLIDERS_UPDATER_OPTION_KEY, null );
-        if ( ! is_array( $stored ) ) {
-            return $defaults;
-        }
-
-        $merged = array_merge( $defaults, $stored );
+        $merged = is_array( $stored ) ? array_merge( $defaults, $stored ) : $defaults;
         $merged['enabled'] = ! empty( $merged['enabled'] );
         $merged['source'] = self::normalize_source( isset( $merged['source'] ) ? $merged['source'] : $baked_source );
         $merged['fallbackEnabled'] = ! empty( $merged['fallbackEnabled'] );
         $merged['activeSource'] = self::normalize_source( isset( $merged['activeSource'] ) ? $merged['activeSource'] : $merged['source'] );
         $merged['usedFallback'] = ! empty( $merged['usedFallback'] );
+        $merged['githubAssetName'] = self::sanitize_github_asset_name( isset( $merged['githubAssetName'] ) ? $merged['githubAssetName'] : '' );
+        $merged['allowGithubPrereleases'] = ! empty( $merged['allowGithubPrereleases'] );
+        $merged['requireSha256'] = ! empty( $merged['requireSha256'] );
 
-        $dirty = false;
-        $prev_default = isset( $stored['lastDefaultUrl'] ) ? trim( (string) $stored['lastDefaultUrl'] ) : '';
-        $has_new_baked_url = '' !== $baked_default && $baked_default !== $prev_default;
+        if ( is_array( $stored ) ) {
+            $dirty = false;
+            $prev_default = isset( $stored['lastDefaultUrl'] ) ? trim( (string) $stored['lastDefaultUrl'] ) : '';
+            $has_new_baked_url = '' !== $baked_default && $baked_default !== $prev_default;
 
-        // Auto-adopt the baked-in Drive URL on first setup or when upgrading from an unlinked plugin ZIP.
-        if ( '' === trim( (string) $merged['manifestUrl'] ) && '' !== $baked_default ) {
-            if ( empty( $stored['userClearedUrl'] ) || $has_new_baked_url ) {
+            // Auto-adopt the baked-in Drive URL on first setup or when upgrading from an unlinked plugin ZIP.
+            if ( '' === trim( (string) $merged['manifestUrl'] ) && '' !== $baked_default ) {
+                if ( empty( $stored['userClearedUrl'] ) || $has_new_baked_url ) {
+                    $merged['manifestUrl'] = $baked_default;
+                    $merged['lastDefaultUrl'] = $baked_default;
+                    $merged['userClearedUrl'] = false;
+                    $dirty = true;
+                }
+            } elseif ( $has_new_baked_url && trim( (string) $merged['manifestUrl'] ) === $prev_default ) {
                 $merged['manifestUrl'] = $baked_default;
                 $merged['lastDefaultUrl'] = $baked_default;
-                $merged['userClearedUrl'] = false;
                 $dirty = true;
             }
-        } elseif ( $has_new_baked_url && trim( (string) $merged['manifestUrl'] ) === $prev_default ) {
-            $merged['manifestUrl'] = $baked_default;
-            $merged['lastDefaultUrl'] = $baked_default;
-            $dirty = true;
-        }
 
-        $prev_default_repo = isset( $stored['lastDefaultGithubRepo'] ) ? trim( (string) $stored['lastDefaultGithubRepo'] ) : '';
-        $has_new_baked_repo = '' !== $baked_github_repo && $baked_github_repo !== $prev_default_repo;
+            $prev_default_repo = isset( $stored['lastDefaultGithubRepo'] ) ? trim( (string) $stored['lastDefaultGithubRepo'] ) : '';
+            $has_new_baked_repo = '' !== $baked_github_repo && $baked_github_repo !== $prev_default_repo;
 
-        // Auto-adopt baked-in GitHub repository when upgrading from an unlinked build.
-        if ( '' === trim( (string) $merged['githubRepo'] ) && '' !== $baked_github_repo ) {
-            if ( empty( $stored['userClearedGithubRepo'] ) || $has_new_baked_repo ) {
+            // Auto-adopt baked-in GitHub repository when upgrading from an unlinked build.
+            if ( '' === trim( (string) $merged['githubRepo'] ) && '' !== $baked_github_repo ) {
+                if ( empty( $stored['userClearedGithubRepo'] ) || $has_new_baked_repo ) {
+                    $merged['githubRepo'] = $baked_github_repo;
+                    $merged['lastDefaultGithubRepo'] = $baked_github_repo;
+                    $merged['userClearedGithubRepo'] = false;
+                    $dirty = true;
+                }
+            } elseif ( $has_new_baked_repo && trim( (string) $merged['githubRepo'] ) === $prev_default_repo ) {
                 $merged['githubRepo'] = $baked_github_repo;
                 $merged['lastDefaultGithubRepo'] = $baked_github_repo;
-                $merged['userClearedGithubRepo'] = false;
                 $dirty = true;
             }
-        } elseif ( $has_new_baked_repo && trim( (string) $merged['githubRepo'] ) === $prev_default_repo ) {
-            $merged['githubRepo'] = $baked_github_repo;
-            $merged['lastDefaultGithubRepo'] = $baked_github_repo;
-            $dirty = true;
+
+            // If the stored option had no explicit source yet and the newly upgraded ZIP targets GitHub, adopt it.
+            if ( ! isset( $stored['source'] ) && 'github' === $baked_source && '' !== $baked_github_repo && '' === trim( (string) $merged['manifestUrl'] ) ) {
+                $merged['source'] = 'github';
+                $merged['activeSource'] = 'github';
+                $merged['lastDefaultSource'] = 'github';
+                $dirty = true;
+            }
+
+            if ( $dirty ) {
+                update_option( PROSLIDERS_UPDATER_OPTION_KEY, $merged, false );
+            }
         }
 
-        // If the stored option had no explicit source yet and the newly upgraded ZIP targets GitHub, adopt it.
-        if ( ! isset( $stored['source'] ) && 'github' === $baked_source && '' !== $baked_github_repo && '' === trim( (string) $merged['manifestUrl'] ) ) {
-            $merged['source'] = 'github';
-            $merged['activeSource'] = 'github';
-            $merged['lastDefaultSource'] = 'github';
-            $dirty = true;
+        // Optional wp-config.php constant overrides take precedence at runtime.
+        if ( defined( 'PROSLIDERS_UPDATE_SOURCE' ) && is_string( PROSLIDERS_UPDATE_SOURCE ) && '' !== trim( PROSLIDERS_UPDATE_SOURCE ) ) {
+            $merged['source'] = self::normalize_source( PROSLIDERS_UPDATE_SOURCE );
         }
-
-        if ( $dirty ) {
-            update_option( PROSLIDERS_UPDATER_OPTION_KEY, $merged, false );
+        if ( defined( 'PROSLIDERS_UPDATE_FALLBACK' ) ) {
+            $merged['fallbackEnabled'] = (bool) PROSLIDERS_UPDATE_FALLBACK;
+        }
+        if ( defined( 'PROSLIDERS_UPDATE_URL' ) && is_string( PROSLIDERS_UPDATE_URL ) && '' !== trim( PROSLIDERS_UPDATE_URL ) ) {
+            $const_url = self::normalize_drive_manifest_url( PROSLIDERS_UPDATE_URL );
+            if ( is_string( $const_url ) ) {
+                $merged['manifestUrl'] = $const_url;
+            }
+        }
+        if ( defined( 'PROSLIDERS_GITHUB_REPO' ) && is_string( PROSLIDERS_GITHUB_REPO ) && '' !== trim( PROSLIDERS_GITHUB_REPO ) ) {
+            $const_repo = self::normalize_github_repo( PROSLIDERS_GITHUB_REPO );
+            if ( is_string( $const_repo ) ) {
+                $merged['githubRepo'] = $const_repo;
+            }
+        }
+        if ( defined( 'PROSLIDERS_GITHUB_ASSET' ) && is_string( PROSLIDERS_GITHUB_ASSET ) && '' !== trim( PROSLIDERS_GITHUB_ASSET ) ) {
+            $merged['githubAssetName'] = self::sanitize_github_asset_name( PROSLIDERS_GITHUB_ASSET );
+        }
+        if ( defined( 'PROSLIDERS_GITHUB_PRERELEASES' ) ) {
+            $merged['allowGithubPrereleases'] = (bool) PROSLIDERS_GITHUB_PRERELEASES;
+        }
+        if ( defined( 'PROSLIDERS_REQUIRE_SHA256' ) ) {
+            $merged['requireSha256'] = (bool) PROSLIDERS_REQUIRE_SHA256;
         }
 
         return $merged;
     }
 
-    public function save_settings( $enabled, $manifest_url, $source = null, $github_repo = null, $github_token = null, $clear_github_token = false, $fallback_enabled = null ) {
+    public function save_settings( $enabled, $manifest_url, $source = null, $github_repo = null, $github_token = null, $clear_github_token = false, $fallback_enabled = null, $github_asset_name = null, $allow_github_prereleases = null, $require_sha256 = null ) {
         $settings = $this->get_settings();
         $next_source = null !== $source
             ? self::normalize_source( $source )
@@ -621,6 +683,16 @@ final class ProSliders_Plugin_Updater {
             $settings['githubToken'] = $clean_token;
         }
 
+        $next_asset_name = null !== $github_asset_name
+            ? self::sanitize_github_asset_name( $github_asset_name )
+            : self::sanitize_github_asset_name( isset( $settings['githubAssetName'] ) ? $settings['githubAssetName'] : '' );
+        $next_prereleases = null !== $allow_github_prereleases
+            ? (bool) $allow_github_prereleases
+            : ! empty( $settings['allowGithubPrereleases'] );
+        $next_require_sha256 = null !== $require_sha256
+            ? (bool) $require_sha256
+            : ! empty( $settings['requireSha256'] );
+
         $baked_default = defined( 'PROSLIDERS_DEFAULT_UPDATE_URL' ) ? trim( (string) PROSLIDERS_DEFAULT_UPDATE_URL ) : '';
         $baked_repo = defined( 'PROSLIDERS_DEFAULT_GITHUB_REPO' ) ? trim( (string) PROSLIDERS_DEFAULT_GITHUB_REPO ) : '';
         $baked_source = defined( 'PROSLIDERS_DEFAULT_UPDATE_SOURCE' ) ? self::normalize_source( PROSLIDERS_DEFAULT_UPDATE_SOURCE ) : 'google-drive';
@@ -632,6 +704,9 @@ final class ProSliders_Plugin_Updater {
         $settings['usedFallback'] = false;
         $settings['manifestUrl'] = $normalized_url;
         $settings['githubRepo'] = $normalized_repo;
+        $settings['githubAssetName'] = $next_asset_name;
+        $settings['allowGithubPrereleases'] = $next_prereleases;
+        $settings['requireSha256'] = $next_require_sha256;
         $settings['lastDefaultSource'] = $baked_source;
         $settings['lastDefaultUrl'] = $baked_default;
         $settings['lastDefaultGithubRepo'] = $baked_repo;
@@ -877,10 +952,12 @@ final class ProSliders_Plugin_Updater {
         );
     }
 
-    private function select_github_zip_asset( $assets ) {
+    private function select_github_zip_asset( $assets, $preferred_asset = '' ) {
         if ( ! is_array( $assets ) ) {
             return null;
         }
+        $preferred_lower = strtolower( self::sanitize_github_asset_name( $preferred_asset ) );
+        $custom_match = null;
         $exact_match = null;
         $prefixed_match = null;
         $first_zip = null;
@@ -897,9 +974,12 @@ final class ProSliders_Plugin_Updater {
             if ( ! self::is_trusted_github_url( (string) $asset['browser_download_url'] ) ) {
                 continue;
             }
-            if ( $name_lower === $slug_lower . '.zip' ) {
-                $exact_match = $asset;
+            if ( '' !== $preferred_lower && $name_lower === $preferred_lower ) {
+                $custom_match = $asset;
                 break;
+            }
+            if ( null === $exact_match && $name_lower === $slug_lower . '.zip' ) {
+                $exact_match = $asset;
             }
             if ( null === $prefixed_match && 0 === strpos( $name_lower, $slug_lower ) ) {
                 $prefixed_match = $asset;
@@ -909,6 +989,9 @@ final class ProSliders_Plugin_Updater {
             }
         }
 
+        if ( null !== $custom_match ) {
+            return $custom_match;
+        }
         if ( null !== $exact_match ) {
             return $exact_match;
         }
@@ -942,7 +1025,10 @@ final class ProSliders_Plugin_Updater {
             return is_wp_error( $repo ) ? $repo : new WP_Error( 'invalid_github_repo', 'GitHub repository is invalid.' );
         }
 
-        $api_url = 'https://api.github.com/repos/' . $repo . '/releases/latest';
+        $allow_prereleases = ! empty( $settings['allowGithubPrereleases'] );
+        $api_url = $allow_prereleases
+            ? 'https://api.github.com/repos/' . $repo . '/releases?per_page=10'
+            : 'https://api.github.com/repos/' . $repo . '/releases/latest';
         $headers = array(
             'Accept'               => 'application/vnd.github+json',
             'X-GitHub-Api-Version' => '2022-11-28',
@@ -984,8 +1070,18 @@ final class ProSliders_Plugin_Updater {
         }
 
         $decoded = json_decode( $body, true );
+        if ( $allow_prereleases && is_array( $decoded ) && array_keys( $decoded ) === range( 0, count( $decoded ) - 1 ) ) {
+            $selected_release = null;
+            foreach ( $decoded as $candidate ) {
+                if ( is_array( $candidate ) && empty( $candidate['draft'] ) && ! empty( $candidate['tag_name'] ) ) {
+                    $selected_release = $candidate;
+                    break;
+                }
+            }
+            $decoded = $selected_release;
+        }
         if ( ! is_array( $decoded ) || empty( $decoded['tag_name'] ) ) {
-            return new WP_Error( 'github_invalid_release', 'GitHub Release response is missing a valid tag_name.' );
+            return new WP_Error( 'github_invalid_release', 'No published GitHub Release with a valid tag_name was found.' );
         }
 
         $raw_tag = trim( (string) $decoded['tag_name'] );
@@ -993,11 +1089,12 @@ final class ProSliders_Plugin_Updater {
         if ( ! preg_match( '/^[0-9]+\\.[0-9]+(?:\\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?$/', $version ) ) {
             return new WP_Error(
                 'github_invalid_tag',
-                'GitHub Release tag "' . sanitize_text_field( $raw_tag ) . '" is not a valid version number (expected e.g. v1.9.7).'
+                'GitHub Release tag "' . sanitize_text_field( $raw_tag ) . '" is not a valid version number (expected e.g. v1.9.8).'
             );
         }
 
-        $asset = $this->select_github_zip_asset( isset( $decoded['assets'] ) ? $decoded['assets'] : array() );
+        $preferred_asset = isset( $settings['githubAssetName'] ) ? (string) $settings['githubAssetName'] : '';
+        $asset = $this->select_github_zip_asset( isset( $decoded['assets'] ) ? $decoded['assets'] : array(), $preferred_asset );
         $download_url = '';
         $api_download_url = '';
         $is_release_asset = false;
@@ -1275,15 +1372,19 @@ final class ProSliders_Plugin_Updater {
             );
         }
 
+        $settings = $this->get_settings();
+        $require_sha256 = ! empty( $settings['requireSha256'] );
         $expected_hash = isset( $remote['sha256'] ) ? strtolower( trim( (string) $remote['sha256'] ) ) : '';
-        if ( ! $is_github || '' !== $expected_hash ) {
+        if ( ! $is_github || '' !== $expected_hash || $require_sha256 ) {
             $actual_hash = @hash_file( 'sha256', $tmp_file );
             if ( ! is_string( $actual_hash ) || ! preg_match( '/^[a-f0-9]{64}$/', $expected_hash ) || ! hash_equals( $expected_hash, strtolower( $actual_hash ) ) ) {
                 @unlink( $tmp_file );
                 return new WP_Error(
                     'prosliders_sha256_mismatch',
                     $is_github
-                        ? 'Update aborted: downloaded GitHub release ZIP SHA-256 checksum does not match the release digest.'
+                        ? ( '' === $expected_hash
+                            ? 'Update aborted: strict SHA-256 verification is enabled, but this GitHub release does not provide a SHA-256 digest.'
+                            : 'Update aborted: downloaded GitHub release ZIP SHA-256 checksum does not match the release digest.' )
                         : 'Update aborted: downloaded ZIP SHA-256 checksum does not match the signed Google Drive release manifest.'
                 );
             }
@@ -1367,6 +1468,10 @@ final class ProSliders_Plugin_Updater {
             $baked_repo = is_string( $norm_repo ) ? $norm_repo : '';
         }
 
+        $baked_asset = defined( 'PROSLIDERS_DEFAULT_GITHUB_ASSET' )
+            ? self::sanitize_github_asset_name( PROSLIDERS_DEFAULT_GITHUB_ASSET )
+            : '';
+
         $token_via_constant = $this->has_github_token_constant();
         $has_saved_token = ! empty( $settings['githubToken'] ) && is_string( $settings['githubToken'] );
 
@@ -1381,6 +1486,10 @@ final class ProSliders_Plugin_Updater {
             'defaultManifestUrl'     => $baked_default,
             'githubRepo'             => (string) $settings['githubRepo'],
             'defaultGithubRepo'      => $baked_repo,
+            'githubAssetName'        => (string) ( isset( $settings['githubAssetName'] ) ? $settings['githubAssetName'] : '' ),
+            'defaultGithubAssetName' => $baked_asset,
+            'allowGithubPrereleases' => ! empty( $settings['allowGithubPrereleases'] ),
+            'requireSha256'          => ! empty( $settings['requireSha256'] ),
             'hasGithubToken'         => $token_via_constant || $has_saved_token,
             'githubTokenViaConstant' => $token_via_constant,
             'installedVersion'       => PROSLIDERS_VERSION,

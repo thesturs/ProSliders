@@ -1344,6 +1344,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     updaterDraftFallback: !!(cfg.updater && cfg.updater.fallbackEnabled),
     updaterDraftUrl: (cfg.updater && typeof cfg.updater.manifestUrl === 'string') ? cfg.updater.manifestUrl : '',
     updaterDraftGithubRepo: (cfg.updater && typeof cfg.updater.githubRepo === 'string') ? cfg.updater.githubRepo : '',
+    updaterDraftGithubAssetName: (cfg.updater && typeof cfg.updater.githubAssetName === 'string') ? cfg.updater.githubAssetName : '',
+    updaterDraftAllowPrereleases: !!(cfg.updater && cfg.updater.allowGithubPrereleases),
+    updaterDraftRequireSha256: !!(cfg.updater && cfg.updater.requireSha256),
     updaterDraftGithubToken: '',
     updaterDraftClearGithubToken: false,
     toastMessage: '',
@@ -2306,6 +2309,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       fallbackEnabled: fb,
       manifestUrl: normDrive.ok ? normDrive.normalizedUrl : '',
       githubRepo: normRepo.ok ? normRepo.normalizedRepo : '',
+      githubAssetName: String(state.updaterDraftGithubAssetName || '').trim(),
+      allowGithubPrereleases: !!state.updaterDraftAllowPrereleases,
+      requireSha256: !!state.updaterDraftRequireSha256,
       clearGithubToken: !!state.updaterDraftClearGithubToken,
     };
     if (!state.updaterDraftClearGithubToken && String(state.updaterDraftGithubToken || '').trim()) {
@@ -2324,6 +2330,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
           state.updaterDraftFallback = !!res.fallbackEnabled;
           state.updaterDraftUrl = res.manifestUrl || '';
           state.updaterDraftGithubRepo = res.githubRepo || '';
+          state.updaterDraftGithubAssetName = res.githubAssetName || '';
+          state.updaterDraftAllowPrereleases = !!res.allowGithubPrereleases;
+          state.updaterDraftRequireSha256 = !!res.requireSha256;
           state.updaterDraftGithubToken = '';
           state.updaterDraftClearGithubToken = false;
           if (res.wasConverted) {
@@ -2357,6 +2366,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
           state.updaterDraftFallback = !!res.fallbackEnabled;
           state.updaterDraftUrl = res.manifestUrl || '';
           state.updaterDraftGithubRepo = res.githubRepo || '';
+          state.updaterDraftGithubAssetName = res.githubAssetName || '';
+          state.updaterDraftAllowPrereleases = !!res.allowGithubPrereleases;
+          state.updaterDraftRequireSha256 = !!res.requireSha256;
           if (res.lastError) {
             state.updaterError = res.lastError;
           } else if (res.updateAvailable) {
@@ -2769,6 +2781,9 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 state.updaterDraftFallback = !!state.updater.fallbackEnabled;
                 state.updaterDraftUrl = state.updater.manifestUrl || '';
                 state.updaterDraftGithubRepo = state.updater.githubRepo || '';
+                state.updaterDraftGithubAssetName = state.updater.githubAssetName || '';
+                state.updaterDraftAllowPrereleases = !!state.updater.allowGithubPrereleases;
+                state.updaterDraftRequireSha256 = !!state.updater.requireSha256;
                 state.updaterDraftGithubToken = '';
                 state.updaterDraftClearGithubToken = false;
                 render();
@@ -5536,9 +5551,20 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         }
       },
     }, [
-      el('div', { className: 'ps-modal ps-modal-sm', style: { maxWidth: '540px' } }, [
+      el('div', { className: 'ps-modal ps-modal-sm', style: { maxWidth: '600px' } }, [
         el('div', { className: 'ps-modal-head' }, [
-          el('strong', { text: 'Plugin Updates & Auto-Updater' }),
+          el('div', {}, [
+            el('strong', { text: 'Releases & WordPress Auto-Updater' }),
+            el('div', {
+              className: 'ps-num',
+              style: { fontSize: '11px', color: '#64748b', marginTop: '2px' },
+              text:
+                'Plugin v' +
+                (u.installedVersion || cfg.version || '') +
+                (u.installedBuildId ? ' · Build ' + u.installedBuildId : '') +
+                ' · SHA-256 Verified Packages',
+            }),
+          ]),
           el('button', {
             type: 'button',
             className: 'ps-btn ps-btn-sm',
@@ -5566,20 +5592,81 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
               className: 'ps-num',
               style: { color: '#475569', fontSize: '11.5px', marginTop: '2px' },
               text:
-                'Installed: v' +
-                (u.installedVersion || cfg.version || '') +
-                (u.installedBuildId ? ' (Build ' + u.installedBuildId + ')' : '') +
-                (u.lastCheckedAt ? ' · Last checked: ' + u.lastCheckedAt : ''),
+                'Drive Manifest: ' +
+                (state.updaterDraftUrl.trim() ? 'Configured' : 'Not set') +
+                ' · GitHub Repo: ' +
+                (state.updaterDraftGithubRepo.trim() || 'Not set') +
+                (u.lastCheckedAt ? ' · Checked: ' + u.lastCheckedAt : ''),
             }),
             u.remoteSha256
               ? el('div', {
                   className: 'ps-num',
                   style: { color: '#475569', fontSize: '11px', marginTop: '3px', wordBreak: 'break-all' },
-                  text: 'SHA-256 Verified Digest: ' + u.remoteSha256.slice(0, 24) + '...',
+                  text: 'Last SHA-256 Digest: ' + u.remoteSha256,
                 })
               : null,
           ]),
-          el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#1e293b', cursor: 'pointer' } }, [
+          el('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' } }, [
+            el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, [
+              el('label', {
+                style: { fontSize: '11.5px', fontWeight: '600', color: '#334155' },
+                text: 'Primary WordPress Update Source',
+              }),
+              el('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', padding: '3px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#f8fafc' } }, [
+                el('button', {
+                  type: 'button',
+                  className: 'ps-btn ps-btn-sm' + (draftSrc === 'google-drive' ? ' ps-btn-active' : ''),
+                  text: 'Google Drive',
+                  onClick: function () {
+                    state.updaterDraftSource = 'google-drive';
+                    state.updaterError = null;
+                    render();
+                  },
+                }),
+                el('button', {
+                  type: 'button',
+                  className: 'ps-btn ps-btn-sm' + (draftSrc === 'github' ? ' ps-btn-active' : ''),
+                  text: 'GitHub Releases',
+                  onClick: function () {
+                    state.updaterDraftSource = 'github';
+                    state.updaterError = null;
+                    render();
+                  },
+                }),
+              ]),
+            ]),
+            el('label', {
+              style: {
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                gap: '10px',
+                padding: '9px 11px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                cursor: 'pointer',
+              },
+            }, [
+              el('div', {}, [
+                el('div', { style: { fontSize: '12px', fontWeight: '600', color: '#0f172a' }, text: 'Automatic Fallback' }),
+                el('div', {
+                  style: { fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: '1.35' },
+                  text: 'If ' + primaryLabel + ' is unreachable, check ' + secondaryLabel + ' when configured.',
+                }),
+              ]),
+              el('input', {
+                type: 'checkbox',
+                checked: draftFb,
+                style: { marginTop: '2px' },
+                onChange: function (e) {
+                  state.updaterDraftFallback = !!e.target.checked;
+                  render();
+                },
+              }),
+            ]),
+          ]),
+          el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#1e293b', cursor: 'pointer' } }, [
             el('input', {
               type: 'checkbox',
               checked: !!state.updaterDraftEnabled,
@@ -5588,68 +5675,14 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 render();
               },
             }),
-            el('span', { text: 'Enable automatic plugin update checks' }),
-          ]),
-          el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } }, [
-            el('label', {
-              style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
-              text: 'Primary Update Source',
-            }),
-            el('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' } }, [
-              el('button', {
-                type: 'button',
-                className: 'ps-btn' + (draftSrc === 'google-drive' ? ' ps-btn-active' : ''),
-                text: 'Google Drive',
-                onClick: function () {
-                  state.updaterDraftSource = 'google-drive';
-                  state.updaterError = null;
-                  render();
-                },
-              }),
-              el('button', {
-                type: 'button',
-                className: 'ps-btn' + (draftSrc === 'github' ? ' ps-btn-active' : ''),
-                text: 'GitHub Releases',
-                onClick: function () {
-                  state.updaterDraftSource = 'github';
-                  state.updaterError = null;
-                  render();
-                },
-              }),
-            ]),
-            el('label', {
-              style: {
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '12px',
-                color: '#334155',
-                cursor: 'pointer',
-                padding: '7px 10px',
-                borderRadius: '6px',
-                border: '1px solid #e2e8f0',
-                background: '#f8fafc',
-              },
-            }, [
-              el('input', {
-                type: 'checkbox',
-                checked: draftFb,
-                onChange: function (e) {
-                  state.updaterDraftFallback = !!e.target.checked;
-                  render();
-                },
-              }),
-              el('span', {
-                text: 'Automatic fallback to ' + secondaryLabel + ' if ' + primaryLabel + ' is unreachable',
-              }),
-            ]),
+            el('span', { text: 'Enable self-hosted plugin auto-updater checks' }),
           ]),
           showGithubFields
-            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' } }, [
+            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' } }, [
                 el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
                   el('label', {
-                    style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
-                    text: 'GitHub Repository ' + (draftSrc === 'github' ? '(Primary)' : '(Fallback)'),
+                    style: { fontSize: '12px', fontWeight: '700', color: '#0f172a' },
+                    text: 'GitHub Releases Feed ' + (draftSrc === 'github' ? '· Primary' : '· Fallback'),
                   }),
                   u.defaultGithubRepo && u.defaultGithubRepo !== state.updaterDraftGithubRepo
                     ? el('button', {
@@ -5666,39 +5699,68 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                       })
                     : null,
                 ]),
-                el('input', {
-                  type: 'text',
-                  className: 'ps-input',
-                  'data-ps-focus': 'updater-github-repo',
-                  placeholder: 'owner/repo or https://github.com/owner/repo',
-                  value: state.updaterDraftGithubRepo,
-                  onInput: function (e) {
-                    state.updaterDraftGithubRepo = e.target.value;
-                    state.updaterConvertedNotice = '';
-                  },
-                  onBlur: function (e) {
-                    var val = String(e.target.value || '').trim();
-                    if (!val) return;
-                    var norm = normalizeGithubRepo(val);
-                    if (norm.ok) {
-                      state.updaterDraftGithubRepo = norm.normalizedRepo;
-                      state.updaterError = null;
-                      state.updaterConvertedNotice = norm.wasConverted
-                        ? 'Normalized GitHub repository to ' + norm.normalizedRepo + '.'
-                        : '';
+                el('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(0, 1fr)', gap: '8px' } }, [
+                  el('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, [
+                    el('label', { style: { fontSize: '11px', fontWeight: '600', color: '#475569' }, text: 'GitHub Repository (owner/repo or URL)' }),
+                    el('input', {
+                      type: 'text',
+                      className: 'ps-input',
+                      'data-ps-focus': 'updater-github-repo',
+                      placeholder: 'your-org/prosliders',
+                      value: state.updaterDraftGithubRepo,
+                      onInput: function (e) {
+                        state.updaterDraftGithubRepo = e.target.value;
+                        state.updaterConvertedNotice = '';
+                      },
+                      onBlur: function (e) {
+                        var val = String(e.target.value || '').trim();
+                        if (!val) return;
+                        var norm = normalizeGithubRepo(val);
+                        if (norm.ok) {
+                          state.updaterDraftGithubRepo = norm.normalizedRepo;
+                          state.updaterError = null;
+                          state.updaterConvertedNotice = norm.wasConverted
+                            ? 'Normalized GitHub repository to ' + norm.normalizedRepo + '.'
+                            : '';
+                          render();
+                        } else {
+                          state.updaterError = norm.message;
+                          state.updaterConvertedNotice = '';
+                          render();
+                        }
+                      },
+                    }),
+                  ]),
+                  el('div', { style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, [
+                    el('label', { style: { fontSize: '11px', fontWeight: '600', color: '#475569' }, text: 'ZIP Asset Name (optional)' }),
+                    el('input', {
+                      type: 'text',
+                      className: 'ps-input',
+                      'data-ps-focus': 'updater-github-asset',
+                      placeholder: 'prosliders.zip (auto)',
+                      value: state.updaterDraftGithubAssetName,
+                      onInput: function (e) {
+                        state.updaterDraftGithubAssetName = e.target.value;
+                      },
+                    }),
+                  ]),
+                ]),
+                el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11.5px', color: '#334155', cursor: 'pointer' } }, [
+                  el('input', {
+                    type: 'checkbox',
+                    checked: !!state.updaterDraftAllowPrereleases,
+                    onChange: function (e) {
+                      state.updaterDraftAllowPrereleases = !!e.target.checked;
                       render();
-                    } else {
-                      state.updaterError = norm.message;
-                      state.updaterConvertedNotice = '';
-                      render();
-                    }
-                  },
-                }),
-                el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, [
+                    },
+                  }),
+                  el('span', { text: 'Allow WordPress to track GitHub pre-releases (beta / RC tags)' }),
+                ]),
+                el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' } }, [
                   el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
                     el('label', {
-                      style: { fontSize: '11.5px', fontWeight: '600', color: '#334155' },
-                      text: 'Private Repository Access Token (Optional)',
+                      style: { fontSize: '11px', fontWeight: '600', color: '#334155' },
+                      text: 'Private Repository Read-Only Token (Optional)',
                     }),
                     !u.githubTokenViaConstant && u.hasGithubToken && !state.updaterDraftClearGithubToken
                       ? el('button', {
@@ -5744,17 +5806,17 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                       }),
                   el('div', {
                     style: { fontSize: '11px', color: '#64748b' },
-                    text: 'Public repositories require no token. Saved tokens are stored only on your WordPress server and never returned to the browser.',
+                    text: 'WordPress sends the token only to api.github.com, never forwards it to CDN download hosts, and never returns it to the browser.',
                   }),
                 ]),
               ])
             : null,
           showDriveFields
-            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px', paddingTop: '4px', borderTop: '1px solid #f1f5f9' } }, [
+            ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#ffffff' } }, [
                 el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
                   el('label', {
-                    style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
-                    text: 'Google Drive Manifest URL ' + (draftSrc === 'google-drive' ? '(Primary)' : '(Fallback)'),
+                    style: { fontSize: '12px', fontWeight: '700', color: '#0f172a' },
+                    text: 'Google Drive Manifest Feed ' + (draftSrc === 'google-drive' ? '· Primary' : '· Fallback'),
                   }),
                   u.defaultManifestUrl && u.defaultManifestUrl !== state.updaterDraftUrl
                     ? el('button', {
@@ -5805,6 +5867,17 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 }),
               ])
             : null,
+          el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#1e293b', cursor: 'pointer' } }, [
+            el('input', {
+              type: 'checkbox',
+              checked: !!state.updaterDraftRequireSha256,
+              onChange: function (e) {
+                state.updaterDraftRequireSha256 = !!e.target.checked;
+                render();
+              },
+            }),
+            el('span', { text: 'Require SHA-256 checksum verification before WordPress installs updates' }),
+          ]),
           state.updaterConvertedNotice
             ? el('div', {
                 style: {

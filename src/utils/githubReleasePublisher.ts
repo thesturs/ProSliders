@@ -1,6 +1,7 @@
 import {
   computeSha256Hex,
   normalizeGitHubRepo,
+  sanitizeGitHubAssetName,
   sanitizePluginSlug,
 } from './googleDrivePublisher';
 
@@ -37,9 +38,56 @@ export interface PublishToGitHubResult {
   publishedAt: string;
   uploadedAssets: string[];
   updatedExistingRelease: boolean;
+  prerelease: boolean;
 }
 
-function buildGitHubHeaders(token?: string, extra: Record<string, string> = {}): Record<string, string> {
+interface RawGitHubReleaseItem {
+  id: number;
+  tag_name?: string;
+  name?: string;
+  html_url?: string;
+  published_at?: string;
+  draft?: boolean;
+  prerelease?: boolean;
+  assets?: Array<{
+    id: number;
+    name: string;
+    size: number;
+    browser_download_url: string;
+    digest?: string;
+  }>;
+}
+
+function mapGitHubRelease(
+  data: RawGitHubReleaseItem,
+  fallbackReleasesUrl: string
+): GitHubReleaseSummary {
+  const tagName = String(data.tag_name || '').trim();
+  return {
+    id: data.id,
+    tagName,
+    version: tagName.replace(/^v/i, ''),
+    name: String(data.name || tagName),
+    htmlUrl: String(data.html_url || fallbackReleasesUrl),
+    publishedAt: String(data.published_at || ''),
+    draft: Boolean(data.draft),
+    prerelease: Boolean(data.prerelease),
+    assets: Array.isArray(data.assets)
+      ? data.assets.map((a) => ({
+          id: a.id,
+          name: a.name,
+          size: a.size,
+          downloadUrl: a.browser_download_url,
+          digest: a.digest,
+        }))
+      : [],
+  };
+}
+
+function buildGitHubHeaders(
+  token?: string,
+  extra: Record<string, string> = {}
+): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28',
@@ -64,16 +112,23 @@ function isTrustedGitHubUploadUrl(rawUrl: string): boolean {
   }
 }
 
+export function resolvePrimaryGitHubAssetName(slugInput: string, customAssetName?: string): string {
+  const slug = sanitizePluginSlug(slugInput);
+  const custom = customAssetName ? sanitizeGitHubAssetName(customAssetName) : '';
+  return custom || `${slug}.zip`;
+}
+
 export function buildGitHubReleaseBody(params: {
   pluginName: string;
   version: string;
   buildId: string;
   sha256: string;
   slug: string;
+  assetName?: string;
   bundledSlidersCount: number;
   releaseNotes: string;
 }): string {
-  const slug = sanitizePluginSlug(params.slug);
+  const primaryAsset = resolvePrimaryGitHubAssetName(params.slug, params.assetName);
   const notes =
     params.releaseNotes.trim() ||
     `Published ${params.pluginName.trim() || 'ProSliders'} v${params.version.trim()} (${params.bundledSlidersCount} bundled slider${params.bundledSlidersCount === 1 ? '' : 's'}).`;
@@ -82,7 +137,7 @@ export function buildGitHubReleaseBody(params: {
     notes,
     '',
     '---',
-    `Package: \`${slug}.zip\``,
+    `Package: \`${primaryAsset}\``,
     `Build ID: ${params.buildId}`,
     `SHA-256: ${params.sha256}`,
   ].join('\n');
@@ -95,6 +150,8 @@ export function buildGitHubNewReleaseUrl(params: {
   buildId: string;
   sha256: string;
   slug: string;
+  assetName?: string;
+  prerelease?: boolean;
   bundledSlidersCount: number;
   releaseNotes: string;
 }): string | null {
@@ -108,7 +165,65 @@ export function buildGitHubNewReleaseUrl(params: {
     title,
     body,
   });
+  if (params.prerelease) {
+    qs.set('prerelease', '1');
+  }
   return `https://github.com/${normalized.repo}/releases/new?${qs.toString()}`;
+}
+
+export async function fetchGitHubReleasesList(
+  repoInput: string,
+  options?: {
+    token?: string;
+    includePrereleases?: boolean;
+    perPage?: number;
+  }
+): Promise<GitHubReleaseSummary[]> {
+  const normalized = normalizeGitHubRepo(repoInput);
+  if (!normalized.ok) {
+    throw new Error(normalized.message);
+  }
+
+  const perPage = Math.min(20, Math.max(1, options?.perPage ?? 8));
+  const endpoint = `https://api.github.com/repos/${normalized.repo}/releases?per_page=${perPage}`;
+  const res = await fetch(endpoint, {
+    method: 'GET',
+    headers: buildGitHubHeaders(options?.token),
+  });
+
+  if (res.status === 404) {
+    return [];
+  }
+  if (res.status === 401) {
+    throw new Error(
+      'GitHub rejected the access token (HTTP 401). Verify your token or clear it for public repositories.'
+    );
+  }
+  if (res.status === 403) {
+    const remaining = res.headers.get('x-ratelimit-remaining');
+    if (remaining === '0') {
+      throw new Error(
+        'GitHub API rate limit reached for this browser IP. Enter a session GitHub token above to inspect releases immediately.'
+      );
+    }
+    throw new Error(
+      'Access denied by GitHub (HTTP 403). Confirm your token has read access to repository contents and releases.'
+    );
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(`GitHub API error (${res.status}): ${text || res.statusText}`);
+  }
+
+  const rawList = (await res.json()) as RawGitHubReleaseItem[];
+  if (!Array.isArray(rawList)) {
+    return [];
+  }
+
+  const includePrereleases = Boolean(options?.includePrereleases);
+  return rawList
+    .filter((item) => !item.draft && (includePrereleases || !item.prerelease))
+    .map((item) => mapGitHubRelease(item, normalized.releasesUrl));
 }
 
 export async function fetchLatestGitHubRelease(
@@ -149,47 +264,13 @@ export async function fetchLatestGitHubRelease(
     throw new Error(`GitHub API error (${res.status}): ${text || res.statusText}`);
   }
 
-  const data = (await res.json()) as {
-    id: number;
-    tag_name?: string;
-    name?: string;
-    html_url?: string;
-    published_at?: string;
-    draft?: boolean;
-    prerelease?: boolean;
-    assets?: Array<{
-      id: number;
-      name: string;
-      size: number;
-      browser_download_url: string;
-      digest?: string;
-    }>;
-  };
-
-  const tagName = String(data.tag_name || '').trim();
-  return {
-    id: data.id,
-    tagName,
-    version: tagName.replace(/^v/i, ''),
-    name: String(data.name || tagName),
-    htmlUrl: String(data.html_url || normalized.releasesUrl),
-    publishedAt: String(data.published_at || ''),
-    draft: Boolean(data.draft),
-    prerelease: Boolean(data.prerelease),
-    assets: Array.isArray(data.assets)
-      ? data.assets.map((a) => ({
-          id: a.id,
-          name: a.name,
-          size: a.size,
-          downloadUrl: a.browser_download_url,
-          digest: a.digest,
-        }))
-      : [],
-  };
+  const data = (await res.json()) as RawGitHubReleaseItem;
+  return mapGitHubRelease(data, normalized.releasesUrl);
 }
 
 export async function buildGitHubReleaseBundleZip(params: {
   slug: string;
+  assetName?: string;
   pluginName: string;
   version: string;
   buildId: string;
@@ -199,6 +280,8 @@ export async function buildGitHubReleaseBundleZip(params: {
 }): Promise<{ bundleBytes: Uint8Array; sha256: string; releaseBody: string }> {
   const { default: JSZip } = await import('jszip');
   const slug = sanitizePluginSlug(params.slug);
+  const primaryAsset = resolvePrimaryGitHubAssetName(slug, params.assetName);
+  const versionedAsset = `${slug}-v${params.version.trim()}.zip`;
   const sha256 = await computeSha256Hex(params.pluginZipBytes);
   const releaseBody = buildGitHubReleaseBody({
     pluginName: params.pluginName,
@@ -206,19 +289,23 @@ export async function buildGitHubReleaseBundleZip(params: {
     buildId: params.buildId,
     sha256,
     slug,
+    assetName: primaryAsset,
     bundledSlidersCount: params.bundledSlidersCount,
     releaseNotes: params.releaseNotes,
   });
 
   const bundle = new JSZip();
-  bundle.file(`${slug}.zip`, params.pluginZipBytes, { compression: 'STORE' });
-  bundle.file(`${slug}-v${params.version.trim()}.zip`, params.pluginZipBytes, {
-    compression: 'STORE',
-  });
-  bundle.file(
-    'SHA256SUMS.txt',
-    `${sha256}  ${slug}.zip\n${sha256}  ${slug}-v${params.version.trim()}.zip\n`
-  );
+  bundle.file(primaryAsset, params.pluginZipBytes, { compression: 'STORE' });
+  if (versionedAsset !== primaryAsset) {
+    bundle.file(versionedAsset, params.pluginZipBytes, {
+      compression: 'STORE',
+    });
+  }
+  const checksumLines = [
+    `${sha256}  ${primaryAsset}`,
+    ...(versionedAsset !== primaryAsset ? [`${sha256}  ${versionedAsset}`] : []),
+  ];
+  bundle.file('SHA256SUMS.txt', `${checksumLines.join('\n')}\n`);
   bundle.file('RELEASE-NOTES.md', `${releaseBody}\n`);
 
   const bundleBytes = await bundle.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
@@ -261,11 +348,13 @@ export async function publishPluginReleaseToGitHub(params: {
   repoInput: string;
   token: string;
   slug: string;
+  assetName?: string;
   pluginName: string;
   version: string;
   bundledSlidersCount: number;
   releaseNotes: string;
   keepVersionedArchives: boolean;
+  prerelease?: boolean;
   compilePluginZip: () => Promise<{ zipBytes: Uint8Array; buildId: string }>;
   onStep?: (step: GitHubPublishStepId, message: string) => void;
 }): Promise<PublishToGitHubResult> {
@@ -283,8 +372,9 @@ export async function publishPluginReleaseToGitHub(params: {
   const slug = sanitizePluginSlug(params.slug);
   const version = params.version.trim();
   const tagName = `v${version}`;
-  const latestZipName = `${slug}.zip`;
+  const latestZipName = resolvePrimaryGitHubAssetName(slug, params.assetName);
   const versionedZipName = `${slug}-v${version}.zip`;
+  const isPrerelease = Boolean(params.prerelease);
 
   params.onStep?.('compile-and-hash', 'Compiling plugin ZIP and computing SHA-256 digest...');
   const { zipBytes, buildId } = await params.compilePluginZip();
@@ -295,6 +385,7 @@ export async function publishPluginReleaseToGitHub(params: {
     buildId,
     sha256,
     slug,
+    assetName: latestZipName,
     bundledSlidersCount: params.bundledSlidersCount,
     releaseNotes: params.releaseNotes,
   });
@@ -302,12 +393,12 @@ export async function publishPluginReleaseToGitHub(params: {
   params.onStep?.('prepare-release', `Creating or updating GitHub Release ${tagName}...`);
   const repoApiBase = `https://api.github.com/repos/${normalized.repo}`;
 
-  // Check if a release already exists for this tag so re-publishing updates it cleanly.
   interface GitHubReleaseApiResponse {
     id: number;
     html_url: string;
     upload_url: string;
     published_at?: string;
+    prerelease?: boolean;
     assets?: Array<{ id: number; name: string }>;
   }
 
@@ -334,6 +425,7 @@ export async function publishPluginReleaseToGitHub(params: {
         name: `${params.pluginName.trim() || 'ProSliders'} ${tagName}`,
         body: releaseBody,
         draft: false,
+        prerelease: isPrerelease,
       }),
     });
     if (!patchRes.ok) {
@@ -357,7 +449,7 @@ export async function publishPluginReleaseToGitHub(params: {
         name: `${params.pluginName.trim() || 'ProSliders'} ${tagName}`,
         body: releaseBody,
         draft: false,
-        prerelease: false,
+        prerelease: isPrerelease,
       }),
     });
     if (!createRes.ok) {
@@ -387,9 +479,8 @@ export async function publishPluginReleaseToGitHub(params: {
     throw new Error('GitHub returned an incomplete release response.');
   }
 
-  // Delete colliding asset names before re-uploading (GitHub rejects duplicate asset names with 422).
   const targetNames = new Set<string>([latestZipName]);
-  if (params.keepVersionedArchives) {
+  if (params.keepVersionedArchives && versionedZipName !== latestZipName) {
     targetNames.add(versionedZipName);
   }
 
@@ -419,8 +510,11 @@ export async function publishPluginReleaseToGitHub(params: {
   });
   uploadedAssets.push(latestZipName);
 
-  if (params.keepVersionedArchives) {
-    params.onStep?.('upload-assets', `Uploading ${versionedZipName} to GitHub Release ${tagName}...`);
+  if (params.keepVersionedArchives && versionedZipName !== latestZipName) {
+    params.onStep?.(
+      'upload-assets',
+      `Uploading ${versionedZipName} to GitHub Release ${tagName}...`
+    );
     await uploadGitHubReleaseAsset({
       uploadBaseUrl: releaseData.upload_url,
       assetName: versionedZipName,
@@ -441,5 +535,6 @@ export async function publishPluginReleaseToGitHub(params: {
     publishedAt: releaseData.published_at || new Date().toISOString(),
     uploadedAssets,
     updatedExistingRelease,
+    prerelease: isPrerelease,
   };
 }

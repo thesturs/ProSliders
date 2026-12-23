@@ -1,17 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Archive,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   CloudUpload,
   Copy,
   ExternalLink,
   FolderOpen,
   FolderPlus,
+  Link2,
   Loader2,
   LogOut,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   X,
 } from 'lucide-react';
@@ -31,8 +37,10 @@ import {
   DriveAuthExpiredError,
   initializeDriveManifestFile,
   inspectDriveFolderReleases,
+  normalizeDriveManifestUrl,
   openGoogleDriveFolderPicker,
   publishPluginReleaseToDrive,
+  resolveEffectiveManifestUrl,
   sanitizePluginSlug,
   selectOlderVersionedZipFiles,
   validateSemanticVersion,
@@ -46,7 +54,6 @@ import {
   type WordPressPluginConfig,
 } from '../utils/wpPluginGenerator';
 import { formatByteSize } from '../utils/assetMinifier';
-import { EmbeddedUpdaterCard } from './EmbeddedUpdaterCard';
 
 interface DriveReleasesPanelProps {
   projects: SliderProject[];
@@ -64,6 +71,10 @@ const PUBLISH_STEPS: Array<{ id: PublishStepId; label: string }> = [
   { id: 'publish-manifest', label: 'Publish feed' },
   { id: 'archive-old', label: 'Archive old' },
 ];
+
+function escapePhpSingleQuote(val: string): string {
+  return val.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
 
 export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
   projects,
@@ -98,8 +109,26 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
   const [publishStatusMessage, setPublishStatusMessage] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  // Manual Drive URL override inside Embedded Google Drive Updater card
+  const [manualOverrideOpen, setManualOverrideOpen] = useState(false);
+  const [draftUrl, setDraftUrl] = useState(
+    () => driveSettings.manualManifestUrl || driveSettings.manifestUrl || ''
+  );
+  const [convertedNotice, setConvertedNotice] = useState<string | null>(null);
+  const [validationIssue, setValidationIssue] = useState<{
+    severity: 'warning' | 'error';
+    message: string;
+  } | null>(null);
+
   const slug = sanitizePluginSlug(config.pluginSlug);
   const versionValid = validateSemanticVersion(config.version);
+  const primarySource = driveSettings.updateSource === 'github' ? 'github' : 'google-drive';
+  const effectiveManifestUrl = useMemo(
+    () => resolveEffectiveManifestUrl(driveSettings),
+    [driveSettings]
+  );
+  const isManualActive =
+    driveSettings.manualOverrideEnabled && Boolean(driveSettings.manualManifestUrl.trim());
 
   const previewBuildId = useMemo(
     () => computePluginBuildId(JSON.stringify(projects, null, 2), config.version),
@@ -115,6 +144,17 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
       ),
     [folderInspection, slug, config.version]
   );
+
+  useEffect(() => {
+    const synced = driveSettings.manualOverrideEnabled
+      ? driveSettings.manualManifestUrl || driveSettings.manifestUrl || ''
+      : driveSettings.manifestUrl || '';
+    setDraftUrl(synced);
+  }, [
+    driveSettings.manifestUrl,
+    driveSettings.manualManifestUrl,
+    driveSettings.manualOverrideEnabled,
+  ]);
 
   useEffect(() => {
     const unsubscribe = initAuth(
@@ -144,7 +184,8 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
     setCreateFolderModalOpen(false);
     setInitManifestModalOpen(false);
     setAuthNotice(
-      message || 'Your Google Drive session expired. Sign in again to browse folders or publish updates.'
+      message ||
+        'Your Google Drive session expired. Sign in again to browse folders or publish updates.'
     );
   }, []);
 
@@ -242,7 +283,9 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
       setUser(result.user);
       setToken(result.accessToken);
       setNeedsAuth(false);
-      onNotify(`Connected Google Drive as ${result.user.email || result.user.displayName || 'Google User'}.`);
+      onNotify(
+        `Connected Google Drive as ${result.user.email || result.user.displayName || 'Google User'}.`
+      );
     } catch (err) {
       const message =
         err instanceof Error && err.message
@@ -425,6 +468,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
             ...config,
             includeAutoUpdater: true,
             updateManifestUrl: manifestUrl,
+            requireSha256: Boolean(driveSettings.requireSha256),
           };
           const zipBytes = await buildWordPressPluginZipBytes(projects, buildConfig);
           const buildId = computePluginBuildId(
@@ -489,7 +533,59 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
     }
   };
 
+  const commitManualUrl = (rawValue: string) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      setDraftUrl(driveSettings.manifestUrl || '');
+      setConvertedNotice(null);
+      setValidationIssue(null);
+      onChangeDriveSettings((prev) => ({
+        ...prev,
+        manualOverrideEnabled: false,
+        manualManifestUrl: '',
+      }));
+      return;
+    }
+
+    const result = normalizeDriveManifestUrl(trimmed);
+    if (!result.ok) {
+      setConvertedNotice(null);
+      setValidationIssue({
+        severity: result.reason === 'folder-url' ? 'error' : 'warning',
+        message: result.message,
+      });
+      return;
+    }
+
+    setDraftUrl(result.normalizedUrl);
+    setValidationIssue(null);
+    setConvertedNotice(
+      result.wasConverted ? 'Converted Google Drive share link to direct download URL.' : null
+    );
+    onChangeDriveSettings((prev) => {
+      const matchesAuto = Boolean(prev.manifestUrl) && prev.manifestUrl === result.normalizedUrl;
+      return {
+        ...prev,
+        enabled: true,
+        manualOverrideEnabled: !matchesAuto,
+        manualManifestUrl: matchesAuto ? '' : result.normalizedUrl,
+      };
+    });
+  };
+
+  const handleRestoreAutoManaged = () => {
+    setValidationIssue(null);
+    setConvertedNotice(null);
+    setDraftUrl(driveSettings.manifestUrl || '');
+    onChangeDriveSettings((prev) => ({
+      ...prev,
+      manualOverrideEnabled: false,
+      manualManifestUrl: '',
+    }));
+  };
+
   const copyValue = (key: string, text: string) => {
+    if (!text) return;
     if (navigator.clipboard) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
@@ -509,14 +605,47 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
 
   const existingManifestId = folderInspection?.manifestFile?.id || driveSettings.manifestFileId;
   const existingLatestZipId = folderInspection?.latestZipFile?.id || driveSettings.latestZipFileId;
-  const versionedZipFilename = `${slug}-v${config.version.trim() || WP_PLUGIN_VERSION}.zip`;
+  const cleanVersion = config.version.trim() || WP_PLUGIN_VERSION;
+  const versionedZipFilename = `${slug}-v${cleanVersion}.zip`;
   const existingVersionedZip = folderInspection?.versionedZipFiles.find(
     (f) => f.name === versionedZipFilename
   );
 
+  const canInitializeManifest = Boolean(
+    !needsAuth &&
+      driveSettings.driveFolderId &&
+      !isInspectingFolder &&
+      folderInspection &&
+      !existingManifestId
+  );
+
+  const wpConfigSnippet = useMemo(() => {
+    const manifestDisplay =
+      effectiveManifestUrl || 'https://drive.google.com/uc?export=download&id=YOUR_MANIFEST_ID';
+    const lines = [
+      `define( 'PROSLIDERS_UPDATE_SOURCE', '${primarySource}' );`,
+      `define( 'PROSLIDERS_UPDATE_URL', '${escapePhpSingleQuote(manifestDisplay)}' );`,
+    ];
+    if (driveSettings.fallbackEnabled) {
+      lines.push(`define( 'PROSLIDERS_UPDATE_FALLBACK', true );`);
+    }
+    if (driveSettings.requireSha256) {
+      lines.push(`define( 'PROSLIDERS_REQUIRE_SHA256', true );`);
+    }
+    return lines.join('\n');
+  }, [
+    effectiveManifestUrl,
+    primarySource,
+    driveSettings.fallbackEnabled,
+    driveSettings.requireSha256,
+  ]);
+
+  const activeSha256 =
+    driveSettings.lastPublishedSha256 || driveSettings.lastGithubPublishedSha256 || '';
+
   if (isCheckingAuth) {
     return (
-      <div className="mt-8 rounded-xl border border-slate-200 bg-white p-10 text-center">
+      <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
         <Loader2 className="mx-auto h-6 w-6 animate-spin text-blue-600" />
         <p className="mt-3 text-sm font-medium text-slate-700">
           Checking Google Drive connection...
@@ -526,193 +655,154 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
   }
 
   return (
-    <div className="mt-8 space-y-6">
-      {/* Signed-Out Connect Screen vs. Connected Account Bar */}
-      {needsAuth ? (
-        <section
-          aria-label="Connect Google Drive"
-          className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8"
+    <div className="space-y-5">
+      {driveError && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
         >
-          <div className="max-w-2xl space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
-              <CloudUpload className="h-4 w-4" />
-              <span>Google Drive Release Distribution</span>
-            </div>
-
-            <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Connect Google Drive to publish plugin updates automatically
-            </h2>
-
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Sign in with Google to browse your <strong>Google Drive</strong> folders using Google
-              Picker and publish compiled <strong>{config.pluginName || 'ProSliders'}</strong>{' '}
-              plugin ZIP archives alongside a cryptographically hashed{' '}
-              <code className="font-mono text-xs">{slug}-update-manifest.json</code> feed. Your
-              installed WordPress 6.7+ sites check that Drive feed natively and support one-click
-              and automatic updates right from <strong>Plugins → Installed Plugins</strong>.
-            </p>
-
-            <ul className="grid grid-cols-1 gap-2.5 pt-1 text-xs text-slate-600 sm:grid-cols-3">
-              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                <span className="block font-semibold text-slate-900">Least-Privilege Picker</span>
-                Selects only the release folder and files managed by Studio.
-              </li>
-              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                <span className="block font-semibold text-slate-900">SHA-256 Verified</span>
-                WordPress validates every ZIP digest before installing.
-              </li>
-              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                <span className="block font-semibold text-slate-900">In-Memory Session</span>
-                Access tokens never touch browser storage or plugin files.
-              </li>
-            </ul>
-
-            {authNotice && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                <span>{authNotice}</span>
-              </div>
-            )}
-
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={isSigningIn}
-                className="inline-flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60"
-              >
-                <svg
-                  className="h-5 w-5 shrink-0"
-                  viewBox="0 0 48 48"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="#EA4335"
-                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                  />
-                  <path fill="none" d="M0 0h48v48H0z" />
-                </svg>
-                <span>{isSigningIn ? 'Connecting to Google...' : 'Sign in with Google'}</span>
-              </button>
-            </div>
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            <span>{driveError}</span>
           </div>
-        </section>
-      ) : null}
-
-      {needsAuth ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <EmbeddedUpdaterCard
-              updaterEnabled={config.includeAutoUpdater}
-              driveSettings={driveSettings}
-              slug={slug}
-              onToggleUpdaterEnabled={handleToggleUpdaterEnabled}
-              onChangeDriveSettings={onChangeDriveSettings}
-            />
-          </div>
-          <section
-            aria-label="How installed WordPress sites update"
-            className="rounded-xl border border-slate-200 bg-white p-5 space-y-2.5 lg:col-span-5"
+          <button
+            type="button"
+            onClick={() => setDriveError(null)}
+            className="rounded p-1 text-red-600 hover:bg-red-100"
+            aria-label="Dismiss error"
           >
-            <h3 className="text-sm font-bold text-slate-900">
-              How Installed WordPress Sites Update
-            </h3>
-            <ol className="list-decimal space-y-2 pl-4 text-xs text-slate-600 leading-relaxed">
-              <li>
-                Sign in with Google and select a Drive folder to auto-fill{' '}
-                <code className="font-mono text-[11px]">{slug}-update-manifest.json</code>—or
-                expand <strong>Manual Override</strong> to paste any Drive file share link.
-              </li>
-              <li>
-                Install or upgrade with the published ZIP on WordPress, then click{' '}
-                <strong>Check for updates</strong> or enable <strong>Auto-updates</strong> right on{' '}
-                <strong>Plugins → Installed Plugins</strong>.
-              </li>
-              <li>
-                WordPress validates the HTTPS Google Drive host and{' '}
-                <code className="font-mono text-[11px]">SHA-256</code> checksum before applying
-                updates.
-              </li>
-            </ol>
-          </section>
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
-      ) : (
-        <>
-          {/* Connected Account Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <CheckCircle2 className="h-4.5 w-4.5" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-semibold text-slate-900 truncate">
-                  Google Drive Connected
-                  {user?.displayName ? ` · ${user.displayName}` : ''}
-                </div>
-                <div className="text-xs text-slate-500 truncate">
-                  {user?.email || 'Authenticated session active in memory'}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
-            </button>
-          </div>
+      )}
 
-          {driveError && (
-            <div
-              role="alert"
-              className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+      {/* Main 7/5 Split Workspace */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        {/* Left Column (7 cols): Connect Screen OR Connected Folder + Composer */}
+        <div className="min-w-0 space-y-6 lg:col-span-7">
+          {needsAuth ? (
+            <section
+              aria-label="Connect Google Drive"
+              className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
             >
-              <div className="flex items-start gap-2.5">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-                <span>{driveError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDriveError(null)}
-                className="rounded p-1 text-red-600 hover:bg-red-100"
-                aria-label="Dismiss error"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+                  <CloudUpload className="h-4 w-4" />
+                  <span>Google Drive Release Distribution</span>
+                </div>
 
-          {/* Main 2-Column Release Console */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Left Column: Folder Selection & Release Composer */}
-            <div className="space-y-6 lg:col-span-7">
-              {/* Target Folder Card */}
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">
+                  Connect Google Drive to publish plugin updates automatically
+                </h2>
+
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  Sign in with Google to browse your <strong>Google Drive</strong> folders using
+                  Google Picker and publish compiled{' '}
+                  <strong>{config.pluginName || 'ProSliders'}</strong> plugin ZIP archives alongside
+                  a cryptographically hashed{' '}
+                  <code className="font-mono text-xs">{slug}-update-manifest.json</code> feed.
+                  Installed WordPress {config.testedUpTo}+ sites check that Drive feed natively and
+                  support one-click and automatic updates right from{' '}
+                  <strong>Plugins → Installed Plugins</strong>.
+                </p>
+              </div>
+
+              <ul className="grid grid-cols-1 gap-2.5 pt-1 text-xs text-slate-600 sm:grid-cols-3">
+                <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <span className="block font-semibold text-slate-900">Least-Privilege Picker</span>
+                  Selects only the release folder and files managed by Studio.
+                </li>
+                <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <span className="block font-semibold text-slate-900">SHA-256 Verified</span>
+                  WordPress validates every ZIP digest before installing.
+                </li>
+                <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                  <span className="block font-semibold text-slate-900">In-Memory Session</span>
+                  Access tokens never touch browser storage or plugin files.
+                </li>
+              </ul>
+
+              {authNotice && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+                >
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                  <span>{authNotice}</span>
+                </div>
+              )}
+
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={isSigningIn}
+                  className="inline-flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  <svg className="h-5 w-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                    />
+                    <path fill="none" d="M0 0h48v48H0z" />
+                  </svg>
+                  <span>{isSigningIn ? 'Connecting to Google...' : 'Sign in with Google'}</span>
+                </button>
+              </div>
+            </section>
+          ) : (
+            <>
+              {/* Connected Account Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 truncate">
+                      Google Drive Connected
+                      {user?.displayName ? ` · ${user.displayName}` : ''}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {user?.email || 'Authenticated session active in memory'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+
+              {/* Step 1: Target Google Drive Folder & Archived Releases */}
               <section
-                aria-label="Google Drive target folder"
-                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                aria-label="Target Google Drive folder and archived releases"
+                className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">1. Target Google Drive Folder</h2>
+                    <h2 className="text-sm font-bold text-slate-900">
+                      1. Target Google Drive Folder &amp; Archived Releases
+                    </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Choose any existing folder or create a dedicated release folder in Google Drive.
+                      Choose any existing folder or create a dedicated release folder in Google
+                      Drive.
                     </p>
                   </div>
                   {driveSettings.driveFolderId && (
@@ -722,7 +812,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                         token && refreshFolderInspection(token, driveSettings.driveFolderId)
                       }
                       disabled={isInspectingFolder}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${isInspectingFolder ? 'animate-spin' : ''}`}
@@ -749,7 +839,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                         type="button"
                         onClick={handleBrowseFolders}
                         disabled={isOpeningPicker}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                       >
                         <FolderOpen className="h-4 w-4" />
                         <span>
@@ -759,7 +849,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                       <button
                         type="button"
                         onClick={() => setCreateFolderModalOpen(true)}
-                        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         <FolderPlus className="h-4 w-4 text-slate-500" />
                         <span>Create Release Folder</span>
@@ -767,7 +857,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
+                  <div className="space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -788,7 +878,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                           }
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
                         >
                           <span>Open in Drive</span>
                           <ExternalLink className="h-3.5 w-3.5" />
@@ -797,7 +887,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                           type="button"
                           onClick={handleBrowseFolders}
                           disabled={isOpeningPicker}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
                         >
                           <span>Change Folder</span>
                         </button>
@@ -839,7 +929,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                     )}
 
                     {!isInspectingFolder && folderInspection && (
-                      <div className="space-y-2.5 border-t border-slate-200 pt-3.5">
+                      <div className="space-y-2.5 border-t border-slate-100 pt-3.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-xs">
                             <Archive className="h-3.5 w-3.5 text-slate-500" />
@@ -931,7 +1021,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                       </div>
                     )}
 
-                    {!isInspectingFolder && folderInspection && !existingManifestId && (
+                    {canInitializeManifest && (
                       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="font-semibold text-amber-950">
@@ -960,27 +1050,29 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                 )}
               </section>
 
-              {/* Release Composer Card */}
+              {/* Step 2: Compose & Publish Drive Release */}
               <section
-                aria-label="Release composer"
-                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+                aria-label="Compose and publish Google Drive release"
+                className="rounded-xl border border-slate-200 bg-white p-5 sm:p-6 space-y-4"
               >
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">2. Publish Release to Drive</h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Compiles all {projects.length} studio slider{projects.length === 1 ? '' : 's'},
-                    computes a SHA-256 digest, and updates your Drive feed so WordPress detects the
-                    new release automatically.
+                <div className="space-y-1">
+                  <h2 className="text-sm font-bold text-slate-900">
+                    2. Compose &amp; Publish Google Drive Release
+                  </h2>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Compile all {projects.length} studio slider{projects.length === 1 ? '' : 's'},
+                    compute a SHA-256 digest, and update your Drive manifest so installed WordPress
+                    sites detect the new release automatically.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                   <div>
                     <label
                       htmlFor="drive-release-ver"
-                      className="mb-1 block text-xs font-medium text-slate-600"
+                      className="mb-1.5 block text-xs font-medium text-slate-700"
                     >
-                      Release Version
+                      Release Version (SemVer)
                     </label>
                     <input
                       id="drive-release-ver"
@@ -990,25 +1082,21 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                         onChangeConfig((prev) => ({ ...prev, version: e.target.value }))
                       }
                       className={`w-full rounded-lg border px-3 py-2 font-mono text-xs tabular-nums text-slate-900 ${
-                        versionValid ? 'border-slate-200' : 'border-red-300 bg-red-50'
+                        versionValid ? 'border-slate-200 bg-white' : 'border-red-300 bg-red-50'
                       }`}
                     />
                     {!versionValid && (
                       <p className="mt-1 text-[11px] text-red-600">
-                        Use semantic format (e.g. 1.9.0)
+                        Use semantic format (e.g. {WP_PLUGIN_VERSION})
                       </p>
                     )}
                   </div>
                   <div>
-                    <div className="mb-1 text-xs font-medium text-slate-600">Build ID</div>
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums text-slate-700">
-                      {previewBuildId}
+                    <div className="mb-1.5 text-xs font-medium text-slate-700">
+                      Build ID &amp; Primary Asset
                     </div>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-xs font-medium text-slate-600">Bundled Sliders</div>
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums text-slate-700">
-                      {projects.length} slider{projects.length === 1 ? '' : 's'}
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums text-slate-700 truncate">
+                      {previewBuildId} · {slug}.zip
                     </div>
                   </div>
                 </div>
@@ -1016,9 +1104,9 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                 <div>
                   <label
                     htmlFor="drive-release-notes"
-                    className="mb-1 block text-xs font-medium text-slate-600"
+                    className="mb-1.5 block text-xs font-medium text-slate-700"
                   >
-                    Release Notes (shown in WordPress “View version details”)
+                    Release Notes (displayed in WordPress “View details”)
                   </label>
                   <textarea
                     id="drive-release-notes"
@@ -1030,35 +1118,54 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                         releaseNotes: e.target.value,
                       }))
                     }
-                    placeholder="Summarize slider changes, new visual effects, or bug fixes for WordPress admins..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+                    placeholder="Summarize slider changes, WordPress compatibility fixes, or improvements..."
+                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
                   />
                 </div>
 
-                <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 cursor-pointer">
-                  <span>
-                    Also keep a versioned backup archive (
-                    <code className="font-mono text-[11px] text-slate-900">
-                      {versionedZipFilename}
-                    </code>
-                    ) — older versioned ZIPs move automatically into{' '}
-                    <code className="font-mono text-[11px] text-slate-900">
-                      {ARCHIVED_SUBFOLDER_NAME}/
-                    </code>{' '}
-                    on future publishes
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={driveSettings.keepVersionedArchives}
-                    onChange={(e) =>
-                      onChangeDriveSettings((prev) => ({
-                        ...prev,
-                        keepVersionedArchives: e.target.checked,
-                      }))
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                  />
-                </label>
+                <div className="space-y-2.5 pt-0.5">
+                  <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={driveSettings.keepVersionedArchives}
+                      onChange={(e) =>
+                        onChangeDriveSettings((prev) => ({
+                          ...prev,
+                          keepVersionedArchives: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600"
+                    />
+                    <span className="leading-snug">
+                      Also keep versioned archive{' '}
+                      <code className="font-mono text-[11px] text-slate-900">
+                        {versionedZipFilename}
+                      </code>{' '}
+                      (older versioned ZIPs move automatically into{' '}
+                      <code className="font-mono text-[11px] text-slate-900">
+                        {ARCHIVED_SUBFOLDER_NAME}/
+                      </code>{' '}
+                      on future publishes)
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(driveSettings.requireSha256)}
+                      onChange={(e) =>
+                        onChangeDriveSettings((prev) => ({
+                          ...prev,
+                          requireSha256: e.target.checked,
+                        }))
+                      }
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600"
+                    />
+                    <span className="leading-snug">
+                      Require SHA-256 checksum verification before WordPress installs updates
+                    </span>
+                  </label>
+                </div>
 
                 {isPublishing && (
                   <div className="rounded-lg border border-blue-200 bg-blue-50 p-3.5 space-y-2.5">
@@ -1092,7 +1199,7 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
                   <span className="text-[11.5px] text-slate-500">
                     Nothing is written to Drive until you confirm in the next step.
                   </span>
@@ -1100,126 +1207,346 @@ export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
                     type="button"
                     onClick={() => setPublishConfirmOpen(true)}
                     disabled={!driveSettings.driveFolderId || !versionValid || isPublishing}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-slate-900 px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:bg-slate-400 disabled:cursor-not-allowed"
                   >
                     <CloudUpload className="h-4 w-4" />
-                    <span>{isPublishing ? 'Publishing...' : 'Publish to Drive'}</span>
+                    <span>{isPublishing ? 'Publishing...' : 'Publish to Google Drive'}</span>
                   </button>
                 </div>
               </section>
+            </>
+          )}
+        </div>
+
+        {/* Right Column (5 cols): Embedded Google Drive Updater */}
+        <aside aria-label="Embedded Google Drive updater" className="min-w-0 lg:col-span-5">
+          <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
+            {/* Header */}
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+              <h2 className="text-sm font-bold text-slate-900">Embedded Google Drive Updater</h2>
             </div>
 
-            {/* Right Column: Embedded Updater Settings & Verified Release Feed */}
-            <div className="space-y-6 lg:col-span-5">
-              <EmbeddedUpdaterCard
-                updaterEnabled={config.includeAutoUpdater}
-                driveSettings={driveSettings}
-                slug={slug}
-                canInitializeManifest={Boolean(
-                  driveSettings.driveFolderId &&
-                    !isInspectingFolder &&
-                    folderInspection &&
-                    !existingManifestId
+            {/* Feed Status & Manifest Endpoint Box */}
+            <div className="rounded-lg border border-slate-200 p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900">
+                  {primarySource === 'google-drive'
+                    ? 'Primary WordPress Update Feed'
+                    : 'Fallback WordPress Update Feed'}
+                </span>
+                {isManualActive ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700 whitespace-nowrap">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                    <span>Manual Override</span>
+                  </span>
+                ) : effectiveManifestUrl ? (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>Ready</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 whitespace-nowrap">
+                    <Clock className="h-3.5 w-3.5 shrink-0" />
+                    <span>Manifest Needed</span>
+                  </span>
                 )}
-                isInitializingManifest={isInitializingManifest}
-                isBusy={isPublishing}
-                onToggleUpdaterEnabled={handleToggleUpdaterEnabled}
-                onChangeDriveSettings={onChangeDriveSettings}
-                onRequestInitializeManifest={() => setInitManifestModalOpen(true)}
-              />
+              </div>
 
-              <section
-                aria-label="Verified release details and WordPress setup"
-                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
-              >
-                {driveSettings.lastPublishedVersion && (
-                  <div className="space-y-2 border-b border-slate-100 pb-4 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold text-slate-900">Last Published Release</h3>
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-emerald-700">
-                        <ShieldCheck className="h-3.5 w-3.5" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] font-medium text-slate-600">
+                  Google Drive Manifest URL (HTTPS)
+                </span>
+                {effectiveManifestUrl && (
+                  <button
+                    type="button"
+                    onClick={() => copyValue('drive-manifest-url', effectiveManifestUrl)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline whitespace-nowrap"
+                  >
+                    {copiedKey === 'drive-manifest-url' ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {effectiveManifestUrl ? (
+                <div className="space-y-2">
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-800 break-all">
+                    {effectiveManifestUrl}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span className="truncate">
+                      {isManualActive
+                        ? 'Custom Drive manifest override active'
+                        : `Linked folder: ${driveSettings.driveFolderName || 'Google Drive'}`}
+                    </span>
+                    {isManualActive && (
+                      <button
+                        type="button"
+                        onClick={handleRestoreAutoManaged}
+                        className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline whitespace-nowrap"
+                      >
+                        <RotateCcw className="h-3 w-3" />
                         <span>
-                          v{driveSettings.lastPublishedVersion} · Build{' '}
-                          {driveSettings.lastPublishedBuildId}
+                          {driveSettings.manifestUrl ? 'Use Auto-Managed Link' : 'Clear Override'}
                         </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-3 text-xs text-slate-500 leading-relaxed">
+                  <p>
+                    Sign in with Google and select a Drive folder on the left to auto-fill{' '}
+                    <code className="font-mono text-slate-700">{slug}-update-manifest.json</code>{' '}
+                    inside your exported WordPress plugin, or expand Manual Override below.
+                  </p>
+                  {canInitializeManifest && (
+                    <button
+                      type="button"
+                      onClick={() => setInitManifestModalOpen(true)}
+                      disabled={isInitializingManifest || isPublishing}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                    >
+                      <Link2 className="h-3.5 w-3.5 text-blue-600" />
+                      <span>
+                        {isInitializingManifest
+                          ? 'Initializing Link...'
+                          : 'Initialize Manifest Link Now'}
                       </span>
-                    </div>
-                    {driveSettings.lastPublishedZipSize > 0 && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Package Size</span>
-                        <span className="font-mono tabular-nums text-slate-800">
-                          {formatByteSize(driveSettings.lastPublishedZipSize)}
-                        </span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Collapsible Manual Drive URL Override */}
+              <div className="border-t border-slate-100 pt-2">
+                <button
+                  type="button"
+                  aria-expanded={manualOverrideOpen}
+                  onClick={() => {
+                    setManualOverrideOpen((prev) => !prev);
+                    setValidationIssue(null);
+                  }}
+                  className="inline-flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span>Manual Drive URL Override</span>
+                    {isManualActive && !manualOverrideOpen && (
+                      <span className="text-[11px] font-medium text-amber-700">· Active</span>
+                    )}
+                  </span>
+                  {manualOverrideOpen ? (
+                    <ChevronUp className="h-4 w-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+
+                {manualOverrideOpen && (
+                  <div className="mt-2 space-y-2">
+                    <label
+                      htmlFor="drive-manual-manifest-url"
+                      className="block text-[11px] font-medium text-slate-600"
+                    >
+                      Google Drive Manifest HTTPS Link
+                    </label>
+                    <input
+                      id="drive-manual-manifest-url"
+                      type="url"
+                      value={draftUrl}
+                      onChange={(e) => {
+                        setDraftUrl(e.target.value);
+                        if (validationIssue) setValidationIssue(null);
+                        if (convertedNotice) setConvertedNotice(null);
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData('text') || '';
+                        if (!pasted.trim()) return;
+                        const check = normalizeDriveManifestUrl(pasted);
+                        if (check.ok && check.wasConverted) {
+                          e.preventDefault();
+                          commitManualUrl(pasted);
+                        }
+                      }}
+                      onBlur={() => commitManualUrl(draftUrl)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitManualUrl(draftUrl);
+                        }
+                      }}
+                      placeholder="https://drive.google.com/file/d/.../view"
+                      className={`w-full rounded-lg border px-3 py-2 font-mono text-[11px] text-slate-900 placeholder:text-slate-400 ${
+                        validationIssue?.severity === 'error'
+                          ? 'border-red-300 bg-red-50'
+                          : validationIssue?.severity === 'warning'
+                          ? 'border-amber-300 bg-amber-50'
+                          : 'border-slate-200 bg-white'
+                      }`}
+                    />
+
+                    {convertedNotice && (
+                      <div
+                        role="status"
+                        className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] text-emerald-800"
+                      >
+                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span>{convertedNotice}</span>
                       </div>
                     )}
-                    {driveSettings.lastPublishedAt && (
-                      <div className="flex items-center justify-between">
-                        <span className="text-slate-500">Published At</span>
-                        <span className="font-mono text-[11px] tabular-nums text-slate-700">
-                          {new Date(driveSettings.lastPublishedAt).toLocaleString()}
-                        </span>
-                      </div>
-                    )}
-                    {driveSettings.lastPublishedSha256 && (
-                      <div className="pt-1.5">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span>SHA-256 Digest</span>
-                          <button
-                            type="button"
-                            onClick={() => copyValue('sha256', driveSettings.lastPublishedSha256)}
-                            className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
-                          >
-                            {copiedKey === 'sha256' ? (
-                              <>
-                                <Check className="h-3 w-3" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3 w-3" />
-                                <span>Copy</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <div className="mt-1 font-mono text-[10.5px] text-slate-700 break-all">
-                          {driveSettings.lastPublishedSha256}
-                        </div>
+
+                    {validationIssue && (
+                      <div
+                        role="alert"
+                        className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-[11px] ${
+                          validationIssue.severity === 'error'
+                            ? 'border-red-200 bg-red-50 text-red-800'
+                            : 'border-amber-200 bg-amber-50 text-amber-900'
+                        }`}
+                      >
+                        {validationIssue.severity === 'error' ? (
+                          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+                        ) : (
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        )}
+                        <span>{validationIssue.message}</span>
                       </div>
                     )}
                   </div>
                 )}
+              </div>
+            </div>
 
-                <div className="space-y-2">
-                  <h3 className="text-xs font-bold text-slate-900">
-                    How Installed WordPress Sites Update
-                  </h3>
-                  <ol className="list-decimal space-y-1.5 pl-4 text-xs text-slate-600 leading-relaxed">
-                    <li>
-                      Install the published ZIP once (or paste any Drive share link under{' '}
-                      <strong>WP Admin → {config.pluginName || 'ProSliders'} → Updates</strong> on
-                      an existing install).
-                    </li>
-                    <li>
-                      On <strong>WordPress → Plugins</strong>, click{' '}
-                      <strong>Check for updates</strong> anytime on the{' '}
-                      <strong>{config.pluginName || 'ProSliders'}</strong> row for an instant Drive
-                      check, click <strong>Enable auto-updates</strong> for hands-free background
-                      updates, or click <strong>Update now</strong> whenever a new release appears.
-                    </li>
-                    <li>
-                      WordPress validates the HTTPS Google Drive host and{' '}
-                      <code className="font-mono text-[11px]">SHA-256</code> checksum before
-                      extracting, then automatically merges updated Studio sliders while keeping
-                      WordPress-only sliders intact.
-                    </li>
-                  </ol>
+            {/* Enable Self-Hosted Plugin Updater Switch Box */}
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-4">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900">
+                  Enable Self-Hosted Plugin Updater
                 </div>
-              </section>
+                <p className="mt-0.5 text-[11.5px] text-slate-500 leading-relaxed">
+                  Embeds <code className="font-mono text-slate-700">ProSliders_Plugin_Updater</code>{' '}
+                  with Google Drive &amp; GitHub Releases support.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.includeAutoUpdater}
+                aria-label="Enable Self-Hosted Plugin Updater"
+                onClick={() => handleToggleUpdaterEnabled(!config.includeAutoUpdater)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${
+                  config.includeAutoUpdater ? 'bg-blue-600' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition-transform ${
+                    config.includeAutoUpdater ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* WordPress wp-config.php Constants */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-800">
+                  WordPress <code className="font-mono">wp-config.php</code> Constants (Optional)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => copyValue('drive-wp-config', wpConfigSnippet)}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded px-2 py-0.5 text-xs font-medium text-blue-600 hover:bg-blue-50 whitespace-nowrap"
+                >
+                  {copiedKey === 'drive-wp-config' ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Copied</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Snippet</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <pre className="overflow-x-auto rounded-lg bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-slate-100">
+                <code>{wpConfigSnippet}</code>
+              </pre>
+
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                You can also manage the manifest URL anytime inside{' '}
+                <strong className="font-semibold text-slate-700">
+                  WP Admin → {config.pluginName || 'ProSliders'} → Updates
+                </strong>
+                . WordPress only downloads packages from verified HTTPS Google Drive hosts and
+                validates the <code className="font-mono text-slate-700">SHA-256</code> checksum
+                prior to installation.
+              </p>
+            </div>
+
+            {/* Last SHA-256 Digest */}
+            <div className="space-y-1.5 border-t border-slate-100 pt-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-600">Last SHA-256 Digest</span>
+                {activeSha256 && (
+                  <button
+                    type="button"
+                    onClick={() => copyValue('drive-sha256', activeSha256)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline whitespace-nowrap"
+                  >
+                    {copiedKey === 'drive-sha256' ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" />
+                        <span>Copy</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-[11px] text-slate-700">
+                {activeSha256 || 'Computed automatically when you publish a release.'}
+              </div>
+
+              {driveSettings.lastPublishedVersion && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+                  <span className="font-mono tabular-nums">
+                    Last Drive publish:{' '}
+                    <strong className="text-slate-700">
+                      v{driveSettings.lastPublishedVersion}
+                    </strong>
+                    {driveSettings.lastPublishedZipSize > 0
+                      ? ` · ${formatByteSize(driveSettings.lastPublishedZipSize)}`
+                      : ''}
+                  </span>
+                  {driveSettings.lastPublishedAt && (
+                    <span className="font-mono tabular-nums">
+                      {new Date(driveSettings.lastPublishedAt).toLocaleDateString()}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
-        </>
-      )}
+        </aside>
+      </div>
 
       {/* Explicit Confirmation Modal: Create Release Folder */}
       {createFolderModalOpen && (

@@ -1,5 +1,5 @@
-export const APP_VERSION = '1.9.8';
-export const WP_PLUGIN_VERSION = '1.9.7';
+export const APP_VERSION = '1.9.9';
+export const WP_PLUGIN_VERSION = '1.9.8';
 export const WP_TESTED_UP_TO = '6.7';
 export const WP_REQUIRES_PHP = '8.0';
 

@@ -454,6 +454,20 @@ export const EmbeddedUpdaterCard = React.memo(function EmbeddedUpdaterCard({
             never exported inside plugin ZIPs.
           </p>
 
+          {(driveSettings.githubAssetName ||
+            driveSettings.allowGithubPrereleases ||
+            driveSettings.requireSha256) && (
+            <div className="text-[11px] text-slate-600 leading-relaxed">
+              {[
+                driveSettings.githubAssetName ? `Asset: ${driveSettings.githubAssetName}` : '',
+                driveSettings.allowGithubPrereleases ? 'Pre-releases tracked' : '',
+                driveSettings.requireSha256 ? 'Strict SHA-256 required' : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </div>
+          )}
+
           {compact && onOpenDriveTab && (
             <button
               type="button"

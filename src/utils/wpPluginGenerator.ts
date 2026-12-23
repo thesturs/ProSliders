@@ -14,7 +14,11 @@ import {
 } from './wpGutenbergBlockBundle';
 import { generateWordPressPluginUpdaterPhp } from './wpPluginUpdaterPhp';
 import { minifyCss, minifyJs } from './assetMinifier';
-import { normalizeGitHubRepo, type UpdateSource } from './googleDrivePublisher';
+import {
+  normalizeGitHubRepo,
+  sanitizeGitHubAssetName,
+  type UpdateSource,
+} from './googleDrivePublisher';
 
 export interface WordPressPluginConfig {
   pluginName: string;
@@ -32,6 +36,9 @@ export interface WordPressPluginConfig {
   updateFallbackEnabled?: boolean;
   updateManifestUrl: string;
   githubRepo?: string;
+  githubAssetName?: string;
+  allowGithubPrereleases?: boolean;
+  requireSha256?: boolean;
   lazyLoadImages: boolean;
   minifyAssets: boolean;
 }
@@ -60,6 +67,9 @@ export const DEFAULT_WP_PLUGIN_CONFIG: WordPressPluginConfig = {
   updateFallbackEnabled: false,
   updateManifestUrl: '',
   githubRepo: '',
+  githubAssetName: '',
+  allowGithubPrereleases: false,
+  requireSha256: false,
   lazyLoadImages: true,
   minifyAssets: true,
 };
@@ -97,6 +107,9 @@ export function generateWordPressPluginFiles(
     : null;
   const defaultGithubRepo = escapePhpString(
     normalizedGithub && normalizedGithub.ok ? normalizedGithub.repo : ''
+  );
+  const defaultGithubAsset = escapePhpString(
+    config.githubAssetName ? sanitizeGitHubAssetName(config.githubAssetName) : ''
   );
   const pluginUpdateUri =
     defaultUpdateSource === 'github' && defaultGithubRepo
@@ -137,6 +150,9 @@ define( 'PROSLIDERS_DEFAULT_UPDATE_SOURCE', '${defaultUpdateSource}' );
 define( 'PROSLIDERS_DEFAULT_UPDATE_FALLBACK', ${config.updateFallbackEnabled ? 'true' : 'false'} );
 define( 'PROSLIDERS_DEFAULT_UPDATE_URL', '${defaultUpdateUrl}' );
 define( 'PROSLIDERS_DEFAULT_GITHUB_REPO', '${defaultGithubRepo}' );
+define( 'PROSLIDERS_DEFAULT_GITHUB_ASSET', '${defaultGithubAsset}' );
+define( 'PROSLIDERS_DEFAULT_GITHUB_PRERELEASES', ${config.allowGithubPrereleases ? 'true' : 'false'} );
+define( 'PROSLIDERS_DEFAULT_REQUIRE_SHA256', ${config.requireSha256 ? 'true' : 'false'} );
 
 ${config.includeSS3Importer ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-ss3-importer.php';" : ''}
 ${config.includeDynamicGenerator ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-dynamic-generator.php';" : ''}
@@ -1280,6 +1296,9 @@ ${
         $github_repo = is_array( $params ) && array_key_exists( 'githubRepo', $params ) ? (string) $params['githubRepo'] : null;
         $github_token = is_array( $params ) && isset( $params['githubToken'] ) && is_string( $params['githubToken'] ) ? (string) $params['githubToken'] : null;
         $clear_github_token = is_array( $params ) && ! empty( $params['clearGithubToken'] );
+        $github_asset_name = is_array( $params ) && array_key_exists( 'githubAssetName', $params ) ? (string) $params['githubAssetName'] : null;
+        $allow_github_prereleases = is_array( $params ) && array_key_exists( 'allowGithubPrereleases', $params ) ? ! empty( $params['allowGithubPrereleases'] ) : null;
+        $require_sha256 = is_array( $params ) && array_key_exists( 'requireSha256', $params ) ? ! empty( $params['requireSha256'] ) : null;
 
         $result = ProSliders_Plugin_Updater::instance()->save_settings(
             $enabled,
@@ -1288,7 +1307,10 @@ ${
             $github_repo,
             $github_token,
             $clear_github_token,
-            $fallback_enabled
+            $fallback_enabled,
+            $github_asset_name,
+            $allow_github_prereleases,
+            $require_sha256
         );
         if ( is_wp_error( $result ) ) {
             return $result;
@@ -3046,6 +3068,10 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Upgraded the WordPress Plugin Auto-Updater and WP Admin -> ${config.pluginName} -> Updates screen with custom GitHub ZIP asset matching (PROSLIDERS_GITHUB_ASSET), optional GitHub pre-release tracking (PROSLIDERS_GITHUB_PRERELEASES), strict SHA-256 package verification mode (PROSLIDERS_REQUIRE_SHA256), and wp-config.php constant overrides (PROSLIDERS_UPDATE_SOURCE, PROSLIDERS_UPDATE_FALLBACK, PROSLIDERS_UPDATE_URL, PROSLIDERS_GITHUB_REPO, PROSLIDERS_GITHUB_TOKEN).
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.9.7 =
 * Added GitHub Releases as a native WordPress plugin update source alongside Google Drive: configure either Google Drive or GitHub Releases (owner/repo) in ProSliders Studio or WordPress Admin -> ${config.pluginName} -> Updates, with automatic Update URI, Check for updates links, Enable auto-updates support, and View version details changelog modals.
 * Works out of the box for public GitHub repositories with zero authentication, and supports private repositories via a WordPress-side read-only token (saved in WP Admin or defined as PROSLIDERS_GITHUB_TOKEN in wp-config.php, never exported in plugin ZIPs or returned in browser API responses).
 * Enforces strict HTTPS GitHub host allowlisting, prevents token forwarding across object-storage redirects, normalizes GitHub release ZIP/zipball folder names during extraction, and verifies SHA-256 digests whenever provided by the GitHub release asset or release notes.

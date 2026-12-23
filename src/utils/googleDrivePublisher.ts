@@ -5,6 +5,10 @@ export interface DriveUpdaterSettings {
   updateSource: UpdateSource;
   fallbackEnabled: boolean;
   githubRepo: string;
+  githubAssetName: string;
+  allowGithubPrereleases: boolean;
+  markGithubPrerelease: boolean;
+  requireSha256: boolean;
   driveFolderId: string;
   driveFolderName: string;
   manifestFileId: string;
@@ -35,6 +39,10 @@ export const DEFAULT_DRIVE_UPDATER_SETTINGS: DriveUpdaterSettings = {
   updateSource: 'google-drive',
   fallbackEnabled: false,
   githubRepo: '',
+  githubAssetName: '',
+  allowGithubPrereleases: false,
+  markGithubPrerelease: false,
+  requireSha256: false,
   driveFolderId: '',
   driveFolderName: '',
   manifestFileId: '',
@@ -103,6 +111,14 @@ export class DriveAuthExpiredError extends Error {
 
 export function sanitizePluginSlug(slug: string): string {
   return slug.replace(/[^a-z0-9-]/gi, '-').toLowerCase() || 'prosliders';
+}
+
+export function sanitizeGitHubAssetName(raw: string): string {
+  const trimmed = raw.trim().replace(/^.*[\\/]/, '');
+  if (!trimmed) return '';
+  const cleaned = trimmed.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/\.{2,}/g, '.');
+  if (!cleaned || cleaned === '.' || cleaned === '.zip') return '';
+  return cleaned.toLowerCase().endsWith('.zip') ? cleaned : `${cleaned}.zip`;
 }
 
 export function validateSemanticVersion(version: string): boolean {
@@ -432,6 +448,15 @@ export function loadDriveUpdaterSettings(): DriveUpdaterSettings {
       fallbackEnabled:
         typeof parsed.fallbackEnabled === 'boolean' ? parsed.fallbackEnabled : false,
       githubRepo: typeof parsed.githubRepo === 'string' ? parsed.githubRepo : '',
+      githubAssetName:
+        typeof parsed.githubAssetName === 'string'
+          ? sanitizeGitHubAssetName(parsed.githubAssetName)
+          : '',
+      allowGithubPrereleases:
+        typeof parsed.allowGithubPrereleases === 'boolean' ? parsed.allowGithubPrereleases : false,
+      markGithubPrerelease:
+        typeof parsed.markGithubPrerelease === 'boolean' ? parsed.markGithubPrerelease : false,
+      requireSha256: typeof parsed.requireSha256 === 'boolean' ? parsed.requireSha256 : false,
       driveFolderId: typeof parsed.driveFolderId === 'string' ? parsed.driveFolderId : '',
       driveFolderName: typeof parsed.driveFolderName === 'string' ? parsed.driveFolderName : '',
       manifestFileId: typeof parsed.manifestFileId === 'string' ? parsed.manifestFileId : '',

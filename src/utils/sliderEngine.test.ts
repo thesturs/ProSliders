@@ -45,12 +45,14 @@ import {
   normalizeGitHubRepo,
   publishPluginReleaseToDrive,
   resolveEffectiveManifestUrl,
+  sanitizeGitHubAssetName,
   selectOlderVersionedZipFiles,
   validateSemanticVersion,
 } from './googleDrivePublisher';
 import {
   buildGitHubNewReleaseUrl,
   buildGitHubReleaseBundleZip,
+  fetchGitHubReleasesList,
   publishPluginReleaseToGitHub,
 } from './githubReleasePublisher';
 import { minifyCss, minifyJs } from './assetMinifier';
@@ -418,7 +420,7 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
   assert.match(mainPhp.content, /Update URI:\s+https:\/\/drive\.google\.com\/prosliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.9\.7/);
+  assert.match(mainPhp.content, /Version:\s+1\.9\.8/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
   assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_SOURCE',\s*'google-drive'/);
   assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_FALLBACK',\s*false/);
@@ -720,10 +722,11 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive au
   assert.match(updaterPhp.content, /Check for updates/);
   assert.match(updaterPhp.content, /'defaultManifestUrl'/);
   assert.match(updaterPhp.content, /'lastDefaultUrl'/);
-  assert.match(adminJs.content, /Plugin Updates & Auto-Updater/);
+  assert.match(adminJs.content, /Releases & WordPress Auto-Updater/);
   assert.match(adminJs.content, /Check for Updates Now/);
-  assert.match(adminJs.content, /Use Bundled Drive URL/);
-  assert.match(adminJs.content, /Use Bundled GitHub Repo/);
+  assert.match(adminJs.content, /ZIP Asset Name/);
+  assert.match(adminJs.content, /Allow WordPress to track GitHub pre-releases/);
+  assert.match(adminJs.content, /Require SHA-256 checksum verification/);
   assert.match(adminJs.content, /Remove Saved Token/);
   assert.match(adminJs.content, /normalizeDriveManifestUrl/);
   assert.match(adminJs.content, /normalizeGithubRepo/);
@@ -1402,5 +1405,106 @@ test('buildGitHubReleaseBundleZip and publishPluginReleaseToGitHub package SHA-2
     globalThis.fetch = originalFetch;
   }
 });
+
+test('FormaForge-aligned updater supports custom ZIP asset names, pre-releases, strict SHA-256, and wp-config.php overrides', async () => {
+  // Asset name sanitization
+  assert.equal(sanitizeGitHubAssetName(''), '');
+  assert.equal(sanitizeGitHubAssetName('custom-build'), 'custom-build.zip');
+  assert.equal(sanitizeGitHubAssetName('../evil/path/my_plugin.zip'), 'my_plugin.zip');
+  assert.equal(sanitizeGitHubAssetName('prosliders-pro.ZIP'), 'prosliders-pro.ZIP');
+
+  // PHP generation with custom asset, prereleases, and strict SHA-256
+  const projects = createInitialProjects();
+  const files = generateWordPressPluginFiles(projects, {
+    ...DEFAULT_WP_PLUGIN_CONFIG,
+    updateSource: 'github',
+    updateFallbackEnabled: true,
+    githubRepo: 'acme/prosliders',
+    githubAssetName: 'prosliders-custom.zip',
+    allowGithubPrereleases: true,
+    requireSha256: true,
+  });
+
+  const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_GITHUB_ASSET',\s*'prosliders-custom\.zip'/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_GITHUB_PRERELEASES',\s*true/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_REQUIRE_SHA256',\s*true/);
+
+  const updaterPhp = files.find((f) => f.path.endsWith('class-plugin-updater.php'))!;
+  assert.match(updaterPhp.content, /PROSLIDERS_UPDATE_SOURCE/);
+  assert.match(updaterPhp.content, /PROSLIDERS_UPDATE_FALLBACK/);
+  assert.match(updaterPhp.content, /PROSLIDERS_UPDATE_URL/);
+  assert.match(updaterPhp.content, /PROSLIDERS_GITHUB_REPO/);
+  assert.match(updaterPhp.content, /PROSLIDERS_GITHUB_ASSET/);
+  assert.match(updaterPhp.content, /PROSLIDERS_GITHUB_PRERELEASES/);
+  assert.match(updaterPhp.content, /PROSLIDERS_REQUIRE_SHA256/);
+  assert.match(updaterPhp.content, /sanitize_github_asset_name/);
+  assert.match(updaterPhp.content, /strict SHA-256 verification is enabled/);
+
+  // Bundle and prefill URL honor custom asset name and prerelease flag
+  const sampleZip = new TextEncoder().encode('PK\x03\x04custom-zip');
+  const { bundleBytes, sha256 } = await buildGitHubReleaseBundleZip({
+    slug: 'prosliders',
+    assetName: 'prosliders-custom.zip',
+    pluginName: 'ProSliders',
+    version: '1.9.8-beta.1',
+    buildId: 'deadbeef',
+    bundledSlidersCount: 2,
+    releaseNotes: 'Beta test',
+    pluginZipBytes: sampleZip,
+  });
+  const zip = await JSZip.loadAsync(bundleBytes);
+  assert.ok(zip.file('prosliders-custom.zip'));
+  assert.ok(zip.file('SHA256SUMS.txt'));
+  const sumsText = await zip.file('SHA256SUMS.txt')!.async('string');
+  assert.match(sumsText, /prosliders-custom\.zip/);
+
+  const prefill = buildGitHubNewReleaseUrl({
+    repoInput: 'acme/prosliders',
+    pluginName: 'ProSliders',
+    version: '1.9.8-beta.1',
+    buildId: 'deadbeef',
+    sha256,
+    slug: 'prosliders',
+    assetName: 'prosliders-custom.zip',
+    prerelease: true,
+    bundledSlidersCount: 2,
+    releaseNotes: 'Beta test',
+  });
+  assert.ok(prefill && prefill.includes('prerelease=1'));
+
+  // fetchGitHubReleasesList filters drafts and honors includePrereleases
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify([
+        { id: 1, tag_name: 'v2.0.0-draft', draft: true, prerelease: false, assets: [] },
+        { id: 2, tag_name: 'v1.9.9-rc.1', draft: false, prerelease: true, assets: [] },
+        { id: 3, tag_name: 'v1.9.8', draft: false, prerelease: false, assets: [] },
+      ]),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+
+  try {
+    const stableOnly = await fetchGitHubReleasesList('acme/prosliders', {
+      includePrereleases: false,
+    });
+    assert.deepEqual(
+      stableOnly.map((r) => r.tagName),
+      ['v1.9.8']
+    );
+
+    const withPre = await fetchGitHubReleasesList('acme/prosliders', {
+      includePrereleases: true,
+    });
+    assert.deepEqual(
+      withPre.map((r) => r.tagName),
+      ['v1.9.9-rc.1', 'v1.9.8']
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 
