@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon, Play } from 'lucide-react';
 import type {
   InAnimationType,
@@ -11,6 +11,7 @@ import type {
   SlideTransitionType,
   StaticOverlayConfig,
 } from '../types/slider';
+import { sanitizeSafeUrl } from '../utils/sliderReducer';
 
 export function parseHexToRgb(
   hex: string | undefined,
@@ -238,7 +239,7 @@ export function getLayerShadowStyles(layer: SlideLayer): {
   };
 }
 
-export function SlideBackdropMedia({
+export const SlideBackdropMedia = React.memo(function SlideBackdropMedia({
   background,
   alt,
   kbAnim,
@@ -246,6 +247,8 @@ export function SlideBackdropMedia({
   parallaxTransform,
   onImageError,
   imageFailed = false,
+  priority = 'high',
+  paused = false,
 }: {
   background: SlideBackground;
   alt: string;
@@ -254,7 +257,10 @@ export function SlideBackdropMedia({
   parallaxTransform?: string;
   onImageError?: () => void;
   imageFailed?: boolean;
+  priority?: 'high' | 'low';
+  paused?: boolean;
 }) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaOpacity =
     typeof background.mediaOpacity === 'number'
       ? Math.max(0, Math.min(1, background.mediaOpacity))
@@ -272,6 +278,31 @@ export function SlideBackdropMedia({
     transform: blurPx > 0 ? 'scale(1.06)' : undefined,
   };
 
+  const safeImageUrl = sanitizeSafeUrl(background.imageUrl, true);
+  const safeVideoUrl = sanitizeSafeUrl(background.videoUrl, false);
+
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    const syncPlayback = () => {
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (paused || document.hidden || reducedMotion) {
+        vid.pause();
+      } else {
+        vid.play().catch(() => {});
+      }
+    };
+    syncPlayback();
+    document.addEventListener('visibilitychange', syncPlayback);
+    return () => {
+      document.removeEventListener('visibilitychange', syncPlayback);
+      vid.pause();
+    };
+  }, [paused, safeVideoUrl]);
+
   return (
     <div
       className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity ${
@@ -285,7 +316,9 @@ export function SlideBackdropMedia({
         className="absolute inset-0 transition-transform duration-300 ease-out"
         style={{
           animation: kbAnim,
+          animationPlayState: paused ? 'paused' : 'running',
           transform: parallaxTransform,
+          willChange: kbAnim || parallaxTransform ? 'transform' : undefined,
         }}
       >
         {background.type === 'gradient' && (
@@ -298,11 +331,14 @@ export function SlideBackdropMedia({
           />
         )}
 
-        {background.type === 'image' && background.imageUrl && !imageFailed && (
+        {background.type === 'image' && safeImageUrl && !imageFailed && (
           <img
-            src={background.imageUrl}
+            src={safeImageUrl}
             alt={background.imageAlt || alt}
             referrerPolicy="no-referrer"
+            loading={priority === 'low' ? 'lazy' : 'eager'}
+            decoding="async"
+            fetchPriority={priority === 'high' ? 'high' : 'auto'}
             onError={onImageError}
             className="h-full w-full object-cover select-none"
             style={{
@@ -312,14 +348,16 @@ export function SlideBackdropMedia({
           />
         )}
 
-        {background.type === 'video' && background.videoUrl && (
+        {background.type === 'video' && safeVideoUrl && (
           <video
-            src={background.videoUrl}
-            autoPlay
+            ref={videoRef}
+            src={safeVideoUrl}
+            autoPlay={!paused}
             muted
             loop
             playsInline
-            poster={background.imageUrl || undefined}
+            preload={paused ? 'none' : 'metadata'}
+            poster={safeImageUrl || undefined}
             className="h-full w-full object-cover select-none"
             style={{
               objectPosition: `${background.focalX}% ${background.focalY}%`,
@@ -328,11 +366,14 @@ export function SlideBackdropMedia({
           />
         )}
 
-        {background.type === 'video' && !background.videoUrl && background.imageUrl && !imageFailed && (
+        {background.type === 'video' && !safeVideoUrl && safeImageUrl && !imageFailed && (
           <img
-            src={background.imageUrl}
+            src={safeImageUrl}
             alt={background.imageAlt || alt}
             referrerPolicy="no-referrer"
+            loading={priority === 'low' ? 'lazy' : 'eager'}
+            decoding="async"
+            fetchPriority={priority === 'high' ? 'high' : 'auto'}
             onError={onImageError}
             className="h-full w-full object-cover select-none"
             style={{
@@ -344,9 +385,9 @@ export function SlideBackdropMedia({
       </div>
     </div>
   );
-}
+});
 
-export function ShapeDividerSvg({
+export const ShapeDividerSvg = React.memo(function ShapeDividerSvg({
   config,
   position,
 }: {
@@ -385,7 +426,7 @@ export function ShapeDividerSvg({
       </svg>
     </div>
   );
-}
+});
 
 export function ParticleOverlay({ preset }: { preset: ParticlePreset }) {
   if (preset === 'none') return null;
@@ -475,22 +516,27 @@ export function AnimatedCounterValue({
   const [display, setDisplay] = useState(target);
 
   useEffect(() => {
-    if (playKey === 0) {
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (playKey === 0 || reducedMotion) {
       setDisplay(target);
       return;
     }
-    let frame = 0;
-    const totalFrames = 24;
-    const timer = window.setInterval(() => {
-      frame += 1;
-      const progress = Math.min(1, frame / totalFrames);
+    let rafId = 0;
+    const durationMs = 680;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / durationMs);
       const eased = 1 - Math.pow(1 - progress, 3);
       setDisplay(Math.round(target * eased));
-      if (frame >= totalFrames) {
-        window.clearInterval(timer);
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
       }
-    }, 28);
-    return () => window.clearInterval(timer);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
   }, [target, playKey]);
 
   return (
@@ -591,12 +637,13 @@ export function LayerVisualContent({
       width: '100%',
       minHeight: '40px',
     };
-    if (isInteractivePreview && layer.subValue) {
+    const safeHref = sanitizeSafeUrl(layer.subValue, false);
+    if (isInteractivePreview && safeHref) {
       return (
         <a
-          href={layer.subValue}
+          href={safeHref}
           onClick={(e) => {
-            if (layer.subValue?.startsWith('#') || layer.subValue?.includes('{{')) {
+            if (safeHref.startsWith('#') || safeHref.includes('{{')) {
               e.preventDefault();
             }
           }}
@@ -671,6 +718,7 @@ export function LayerVisualContent({
   }
 
   if (layer.type === 'image') {
+    const safeLayerImg = sanitizeSafeUrl(layer.subValue, true);
     return (
       <div
         className="w-full overflow-hidden bg-slate-900/60"
@@ -684,11 +732,13 @@ export function LayerVisualContent({
           boxShadow: shadowStyles.boxShadow,
         }}
       >
-        {layer.subValue && !imgFailed ? (
+        {safeLayerImg && !imgFailed ? (
           <img
-            src={layer.subValue}
+            src={safeLayerImg}
             alt={layer.content || layer.name}
             referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
             onError={() => setImgFailed(true)}
             className="h-full w-full object-cover"
           />

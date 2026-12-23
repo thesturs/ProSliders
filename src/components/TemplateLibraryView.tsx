@@ -18,7 +18,7 @@ const CATEGORIES: Array<'All' | SliderTemplate['category']> = [
   'Dynamic',
 ];
 
-export function TemplateLibraryView({
+export const TemplateLibraryView = React.memo(function TemplateLibraryView({
   onUseTemplate,
   onPreviewTemplate,
 }: TemplateLibraryViewProps) {
@@ -113,7 +113,7 @@ export function TemplateLibraryView({
           aria-label="Template catalog"
           className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
         >
-          {filtered.map((tpl) => (
+          {filtered.map((tpl, idx) => (
             <article
               key={tpl.id}
               className="group flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors hover:border-slate-300"
@@ -124,6 +124,9 @@ export function TemplateLibraryView({
                     src={tpl.previewImage}
                     alt={tpl.name}
                     referrerPolicy="no-referrer"
+                    loading={idx < 3 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    fetchPriority={idx === 0 ? 'high' : 'auto'}
                     className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 ) : (
@@ -191,4 +194,4 @@ export function TemplateLibraryView({
       )}
     </main>
   );
-}
+});

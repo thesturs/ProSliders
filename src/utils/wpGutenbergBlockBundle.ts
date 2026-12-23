@@ -97,9 +97,15 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
   z-index: 25;
   width: 40px;
   height: 40px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
   border-radius: 9999px;
   border: 1px solid rgba(255, 255, 255, 0.28);
   background: rgba(15, 23, 42, 0.68);
+  background-image: none;
+  box-shadow: none;
   color: #ffffff;
   font-size: 22px;
   line-height: 1;
@@ -143,19 +149,47 @@ export function generateGutenbergBlockEditorCss(config: WordPressPluginConfig): 
 }
 
 .ps-gutenberg-dot {
+  position: relative;
   width: 9px;
   height: 9px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.45);
+  background-image: none;
+  box-shadow: none;
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.ps-gutenberg-dot::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
 }
 
 .ps-gutenberg-dot.is-active {
   background: #ffffff;
   transform: scale(1.2);
+}
+
+@media (max-width: 520px) {
+  .ps-gutenberg-arrow {
+    top: auto;
+    bottom: 10px;
+    transform: none;
+    width: 40px;
+    height: 40px;
+  }
+  .ps-gutenberg-prev { left: 10px; }
+  .ps-gutenberg-next { right: 10px; }
+  .ps-gutenberg-footer-bar {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
 }
 
 .ps-gutenberg-footer-bar {
@@ -268,7 +302,7 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
     if (typeof raw !== 'string') return '';
     var trimmed = raw.trim();
     if (!trimmed || /[\\r\\n"'()]/.test(trimmed)) return '';
-    if (trimmed.startsWith('#') || trimmed.startsWith('/')) return trimmed;
+    if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) return trimmed;
     if (allowImageData && /^data:image\\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
       return trimmed;
     }
@@ -798,15 +832,25 @@ export function generateGutenbergBlockJs(config: WordPressPluginConfig): string 
       var slideIdx = slideIdxState[0];
       var setSlideIdx = slideIdxState[1];
 
+      var isMountedRef = useRef(true);
+      useEffect(function () {
+        isMountedRef.current = true;
+        return function () {
+          isMountedRef.current = false;
+        };
+      }, []);
+
       var fetchSliders = useCallback(function () {
         setLoading(true);
         setLoadError('');
         wp.apiFetch({ path: '/prosliders/v1/sliders?_ts=' + Date.now() })
           .then(function (data) {
+            if (!isMountedRef.current) return;
             setSliders(Array.isArray(data) ? data : []);
             setLoading(false);
           })
           .catch(function () {
+            if (!isMountedRef.current) return;
             setLoadError('Unable to load sliders from WordPress.');
             setLoading(false);
           });

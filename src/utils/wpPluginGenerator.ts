@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import {
   SliderProject,
   WP_PLUGIN_VERSION,
@@ -13,6 +12,8 @@ import {
   generateGutenbergBlockEditorCss,
   generateGutenbergBlockJs,
 } from './wpGutenbergBlockBundle';
+import { generateWordPressPluginUpdaterPhp } from './wpPluginUpdaterPhp';
+import { minifyCss, minifyJs } from './assetMinifier';
 
 export interface WordPressPluginConfig {
   pluginName: string;
@@ -25,7 +26,10 @@ export interface WordPressPluginConfig {
   includeGutenbergBlock: boolean;
   includeSS3Importer: boolean;
   includeDynamicGenerator: boolean;
+  includeAutoUpdater: boolean;
+  updateManifestUrl: string;
   lazyLoadImages: boolean;
+  minifyAssets: boolean;
 }
 
 export interface GeneratedPluginFile {
@@ -33,6 +37,7 @@ export interface GeneratedPluginFile {
   language: 'php' | 'javascript' | 'css' | 'json' | 'text';
   description: string;
   content: string;
+  rawSizeBytes?: number;
 }
 
 export const DEFAULT_WP_PLUGIN_CONFIG: WordPressPluginConfig = {
@@ -46,14 +51,17 @@ export const DEFAULT_WP_PLUGIN_CONFIG: WordPressPluginConfig = {
   includeGutenbergBlock: true,
   includeSS3Importer: true,
   includeDynamicGenerator: true,
+  includeAutoUpdater: true,
+  updateManifestUrl: '',
   lazyLoadImages: true,
+  minifyAssets: true,
 };
 
 function escapePhpString(str: string): string {
   return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
-function computePluginBuildId(projectsJson: string, version: string): string {
+export function computePluginBuildId(projectsJson: string, version: string): string {
   // Deterministic 32-bit FNV-1a digest so any slider or version change yields a unique build ID
   let hash = 0x811c9dc5;
   const input = `${version}|${projectsJson}`;
@@ -71,14 +79,17 @@ export function generateWordPressPluginFiles(
   const slug = config.pluginSlug.replace(/[^a-z0-9-]/gi, '-').toLowerCase() || 'prosliders';
   const pluginName = escapePhpString(config.pluginName);
   const authorName = escapePhpString(config.authorName);
-  const bundledJson = JSON.stringify(projects, null, 2);
-  const buildId = computePluginBuildId(bundledJson, config.version);
+  const rawBundledJson = JSON.stringify(projects, null, 2);
+  const bundledJson = config.minifyAssets ? JSON.stringify(projects) : rawBundledJson;
+  const buildId = computePluginBuildId(rawBundledJson, config.version);
+  const defaultUpdateUrl = escapePhpString((config.updateManifestUrl || '').trim());
 
   const mainPhp = `<?php
 /**
  * Plugin Name:       ${pluginName}
  * Plugin URI:        https://prosliders.local/docs
- * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, full-width boxed content layout, automatic Studio bundle sync on upgrade, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
+ * Update URI:        https://drive.google.com/${slug}
+ * Description:       Responsive WordPress drag-and-drop slider plugin with built-in WP Admin visual editor, Static Overlay layers, full-width boxed content layout, automatic Studio bundle sync on upgrade, Google Drive auto-updater with SHA-256 verification, WordPress Media Library integration, dynamic WP_Query/WooCommerce slides, and Smart Slider 3 (.ss3) archive import.
  * Version:           ${config.version}
  * Requires at least: 6.4
  * Tested up to:      ${config.testedUpTo}
@@ -94,18 +105,28 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 define( 'PROSLIDERS_VERSION', '${config.version}' );
 define( 'PROSLIDERS_BUILD_ID', '${buildId}' );
+define( 'PROSLIDERS_PLUGIN_FILE', __FILE__ );
+define( 'PROSLIDERS_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 define( 'PROSLIDERS_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'PROSLIDERS_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'PROSLIDERS_OPTION_KEY', 'prosliders_sliders' );
 define( 'PROSLIDERS_DB_VERSION_KEY', 'prosliders_db_version' );
 define( 'PROSLIDERS_BUNDLE_HASH_KEY', 'prosliders_bundle_hash' );
 define( 'PROSLIDERS_SYNC_META_KEY', 'prosliders_sync_meta' );
+define( 'PROSLIDERS_UPDATER_OPTION_KEY', 'prosliders_updater_settings' );
+define( 'PROSLIDERS_DEFAULT_UPDATE_URL', '${defaultUpdateUrl}' );
 
 ${config.includeSS3Importer ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-ss3-importer.php';" : ''}
 ${config.includeDynamicGenerator ? "require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-dynamic-generator.php';" : ''}
+${
+  config.includeAutoUpdater !== false
+    ? "if ( is_admin() || wp_doing_cron() || ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) {\n    require_once PROSLIDERS_PLUGIN_DIR . 'includes/class-plugin-updater.php';\n}"
+    : ''
+}
 
 final class ProSliders_Plugin {
     private static $instance = null;
+    private $lcp_preload_url = '';
 
     public static function instance() {
         if ( null === self::$instance ) {
@@ -120,9 +141,41 @@ final class ProSliders_Plugin {
         add_action( 'upgrader_process_complete', array( $this, 'on_upgrader_complete' ), 10, 2 );
         add_action( 'init', array( $this, 'register_shortcode_and_block' ), 10 );
         add_action( 'wp_enqueue_scripts', array( $this, 'register_frontend_assets' ) );
+        add_action( 'wp_head', array( $this, 'output_lcp_preload_hint' ), 2 );
         add_action( 'admin_menu', array( $this, 'register_admin_menu' ) );
-${config.includeAdminEditor ? "        add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );" : ''}
+${config.includeAdminEditor ? "        add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_admin_assets' ) );\n        add_filter( 'plugin_action_links_' . PROSLIDERS_PLUGIN_BASENAME, array( $this, 'add_admin_action_link' ), 5 );" : ''}
         add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
+${config.includeAutoUpdater !== false ? "        if ( class_exists( 'ProSliders_Plugin_Updater' ) ) {\n            ProSliders_Plugin_Updater::instance();\n        }" : ''}
+    }
+
+    public function add_admin_action_link( $links ) {
+        if ( ! is_array( $links ) ) {
+            $links = array();
+        }
+        if ( current_user_can( 'manage_options' ) ) {
+            $open_link = sprintf(
+                '<a href="%s" style="font-weight:600;">%s</a>',
+                esc_url( admin_url( 'admin.php?page=${slug}' ) ),
+                esc_html__( 'Open ${pluginName}', '${slug}' )
+            );
+            array_unshift( $links, $open_link );
+        }
+        return $links;
+    }
+
+    private function ensure_updater_loaded() {
+        if ( class_exists( 'ProSliders_Plugin_Updater' ) ) {
+            return true;
+        }
+        $updater_file = PROSLIDERS_PLUGIN_DIR . 'includes/class-plugin-updater.php';
+        if ( file_exists( $updater_file ) ) {
+            require_once $updater_file;
+            if ( class_exists( 'ProSliders_Plugin_Updater' ) ) {
+                ProSliders_Plugin_Updater::instance();
+                return true;
+            }
+        }
+        return false;
     }
 
     public function get_asset_version( $rel_path ) {
@@ -305,6 +358,57 @@ ${config.includeAdminEditor ? "        add_action( 'admin_enqueue_scripts', arra
             $this->get_asset_version( 'assets/js/prosliders-frontend.js' ),
             array( 'in_footer' => true, 'strategy' => 'defer' )
         );
+
+        // Conditional head enqueueing: load CSS/JS only on pages that actually render a slider
+        if ( is_singular() ) {
+            $post = get_queried_object();
+            if ( $post instanceof WP_Post ) {
+                $content = (string) $post->post_content;
+                $has_slider = ( function_exists( 'has_block' ) && has_block( 'prosliders/slider', $post ) )
+                    || has_shortcode( $content, 'prosliders' )
+                    || has_shortcode( $content, 'smartslider3' );
+
+                if ( $has_slider ) {
+                    wp_enqueue_style( 'prosliders-frontend' );
+                    wp_enqueue_script( 'prosliders-frontend' );
+                    $this->detect_lcp_preload_image( $content );
+                }
+            }
+        }
+    }
+
+    private function detect_lcp_preload_image( $content ) {
+        $target = '';
+        if ( preg_match( '/\\[(?:prosliders|smartslider3)[^\\]]*(?:alias|id|slider)=["\\x27]([^"\\x27]+)["\\x27]/i', $content, $m ) ) {
+            $target = $m[1];
+        } elseif ( preg_match( '/wp:prosliders\\/slider\\s+\\{[^}]*"(?:alias|sliderId)"\\s*:\\s*"([^"]+)"/i', $content, $m ) ) {
+            $target = $m[1];
+        }
+        $slider = '' !== $target ? $this->find_slider( $target ) : null;
+        if ( ! $slider ) {
+            $all = $this->get_sliders();
+            $slider = ! empty( $all[0] ) ? $all[0] : null;
+        }
+        if (
+            is_array( $slider ) &&
+            ! empty( $slider['slides'][0]['background']['imageUrl'] ) &&
+            ( ! isset( $slider['slides'][0]['background']['type'] ) || 'image' === $slider['slides'][0]['background']['type'] )
+        ) {
+            $safe_url = self::sanitize_safe_url( $slider['slides'][0]['background']['imageUrl'], false );
+            if ( '' !== $safe_url && 0 !== strpos( $safe_url, 'data:' ) ) {
+                $this->lcp_preload_url = $safe_url;
+            }
+        }
+    }
+
+    public function output_lcp_preload_hint() {
+        if ( '' === $this->lcp_preload_url ) {
+            return;
+        }
+        printf(
+            '<link rel="preload" as="image" href="%s" fetchpriority="high" />' . "\\n",
+            esc_url( $this->lcp_preload_url )
+        );
     }
 ${
   config.includeAdminEditor
@@ -336,6 +440,9 @@ ${
 
         $sync_meta = get_option( PROSLIDERS_SYNC_META_KEY, array() );
         $bundled_sliders = $this->read_bundled_sliders();
+        $updater_status = $this->ensure_updater_loaded()
+            ? ProSliders_Plugin_Updater::instance()->get_status_payload()
+            : null;
 
         wp_localize_script(
             'prosliders-admin-editor',
@@ -348,6 +455,8 @@ ${
                 'pluginName'   => '${pluginName}',
                 'bundledCount' => count( $bundled_sliders ),
                 'syncMeta'     => is_array( $sync_meta ) ? $sync_meta : array(),
+                'updater'      => $updater_status,
+                'pluginsUrl'   => esc_url_raw( admin_url( 'plugins.php' ) ),
                 'sliders'      => $this->get_sliders(),
             )
         );
@@ -536,16 +645,30 @@ ${
         $encoded = wp_json_encode( $slider );
         $wrapper_id = 'ps-root-' . esc_attr( sanitize_html_class( $slider['slug'] ) ) . '-' . wp_rand( 1000, 9999 );
         $theme_width = self::get_theme_content_width();
+        $h_desktop = isset( $slider['height'] ) ? max( 200, min( 1200, intval( $slider['height'] ) ) ) : 580;
+        $h_tablet  = isset( $slider['tabletHeight'] ) ? max( 200, min( 1200, intval( $slider['tabletHeight'] ) ) ) : 480;
+        $h_mobile  = isset( $slider['mobileHeight'] ) ? max( 200, min( 1200, intval( $slider['mobileHeight'] ) ) ) : 420;
+        $base_bg   = ! empty( $slider['slides'][0]['background']['color'] )
+            ? self::sanitize_safe_hex( $slider['slides'][0]['background']['color'], '#0f172a' )
+            : '#0f172a';
+        $inline_style = sprintf(
+            '--ss-height-desktop:%dpx;--ss-height-tablet:%dpx;--ss-height-mobile:%dpx;background-color:%s;',
+            $h_desktop,
+            $h_tablet,
+            $h_mobile,
+            $base_bg
+        );
 
         return sprintf(
-            '<div id="%1$s" class="%2$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" data-layout-mode="%7$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
+            '<div id="%1$s" class="%2$s" style="%8$s" data-slider="%3$s" data-lazy="%4$s" data-theme-width="%6$s" data-layout-mode="%7$s" role="region" aria-roledescription="carousel" aria-label="%5$s"></div>',
             $wrapper_id,
             esc_attr( implode( ' ', $classes ) ),
             esc_attr( $encoded ),
             '${config.lazyLoadImages ? '1' : '0'}',
             esc_attr( $slider['name'] ),
             esc_attr( $theme_width ),
-            esc_attr( $slider['layout']['mode'] )
+            esc_attr( $slider['layout']['mode'] ),
+            esc_attr( $inline_style )
         );
     }
 
@@ -594,16 +717,17 @@ ${
 
     public static function sanitize_safe_url( $url, $allow_image_data = false ) {
         $url = trim( (string) $url );
-        if ( '' === $url ) {
+        if ( '' === $url || preg_match( '/[\\x00-\\x1F\\x7F\\x60"\\x27<>()]/', $url ) ) {
             return '';
         }
-        if ( 0 === strpos( $url, '#' ) || 0 === strpos( $url, '/' ) ) {
+        if ( 0 === strpos( $url, '#' ) || ( 0 === strpos( $url, '/' ) && 0 !== strpos( $url, '//' ) ) ) {
             return sanitize_text_field( $url );
         }
         if ( $allow_image_data && preg_match( '/^data:image\\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+\\/=]+$/i', $url ) ) {
             return $url;
         }
-        $clean = esc_url_raw( $url, array( 'http', 'https' ) );
+        $protocols = $allow_image_data ? array( 'http', 'https' ) : array( 'http', 'https', 'mailto', 'tel' );
+        $clean = esc_url_raw( $url, $protocols );
         return is_string( $clean ) ? $clean : '';
     }
 
@@ -611,6 +735,38 @@ ${
         $raw = is_string( $value ) ? trim( $value ) : '';
         if ( preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/', $raw ) ) {
             return strtolower( $raw );
+        }
+        return $fallback;
+    }
+
+    public static function sanitize_safe_css_color( $value, $fallback = '#ffffff' ) {
+        $raw = is_string( $value ) ? trim( $value ) : '';
+        if ( '' === $raw ) {
+            return $fallback;
+        }
+        $lower = strtolower( $raw );
+        if ( in_array( $lower, array( 'transparent', 'inherit', 'currentcolor' ), true ) ) {
+            return 'currentcolor' === $lower ? 'currentColor' : $lower;
+        }
+        if ( preg_match( '/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/', $raw ) ) {
+            return strtolower( $raw );
+        }
+        if ( preg_match( '/^(?:rgba?|hsla?)\\([0-9.,\\s%deg\\/]+\\)$/i', $raw ) ) {
+            return $raw;
+        }
+        return $fallback;
+    }
+
+    public static function sanitize_safe_gradient( $value, $fallback = 'linear-gradient(135deg,#0f172a,#1e3a8a)' ) {
+        $raw = is_string( $value ) ? trim( $value ) : '';
+        if ( '' === $raw ) {
+            return $fallback;
+        }
+        if (
+            preg_match( '/^(?:linear|radial)-gradient\\([^;{}<>]+\\)$/i', $raw ) &&
+            ! preg_match( '/url\\s*\\(|expression\\s*\\(|javascript:/i', $raw )
+        ) {
+            return $raw;
         }
         return $fallback;
     }
@@ -714,9 +870,9 @@ ${
                 'fontWeight'      => isset( $style['fontWeight'] ) ? max( 400, min( 800, intval( $style['fontWeight'] ) ) ) : 500,
                 'lineHeight'      => isset( $style['lineHeight'] ) ? max( 0.8, min( 2.5, floatval( $style['lineHeight'] ) ) ) : 1.25,
                 'letterSpacing'   => isset( $style['letterSpacing'] ) ? floatval( $style['letterSpacing'] ) : 0,
-                'color'           => isset( $style['color'] ) ? sanitize_text_field( $style['color'] ) : '#ffffff',
-                'backgroundColor' => isset( $style['backgroundColor'] ) ? sanitize_text_field( $style['backgroundColor'] ) : 'transparent',
-                'borderColor'     => isset( $style['borderColor'] ) ? sanitize_text_field( $style['borderColor'] ) : 'transparent',
+                'color'           => self::sanitize_safe_css_color( isset( $style['color'] ) ? $style['color'] : '', '#ffffff' ),
+                'backgroundColor' => self::sanitize_safe_css_color( isset( $style['backgroundColor'] ) ? $style['backgroundColor'] : '', 'transparent' ),
+                'borderColor'     => self::sanitize_safe_css_color( isset( $style['borderColor'] ) ? $style['borderColor'] : '', 'transparent' ),
                 'borderWidth'     => isset( $style['borderWidth'] ) ? max( 0, min( 12, intval( $style['borderWidth'] ) ) ) : 0,
                 'borderRadius'    => isset( $style['borderRadius'] ) ? max( 0, min( 999, intval( $style['borderRadius'] ) ) ) : 0,
                 'paddingX'        => isset( $style['paddingX'] ) ? max( 0, min( 120, intval( $style['paddingX'] ) ) ) : 0,
@@ -728,11 +884,11 @@ ${
                 'shadowStrength'  => isset( $style['shadowStrength'] ) ? max( 0, min( 100, intval( $style['shadowStrength'] ) ) ) : 60,
             ),
             'animation'    => array(
-                'inEffect'       => isset( $anim['inEffect'] ) ? sanitize_text_field( $anim['inEffect'] ) : 'fade',
+                'inEffect'       => isset( $anim['inEffect'] ) && in_array( $anim['inEffect'], array( 'none', 'fade', 'slideUp', 'slideDown', 'slideLeft', 'slideRight', 'zoomIn', 'revealClip', 'blurIn', 'rotateIn' ), true ) ? $anim['inEffect'] : 'fade',
                 'durationMs'     => isset( $anim['durationMs'] ) ? max( 100, min( 5000, intval( $anim['durationMs'] ) ) ) : 650,
                 'delayMs'        => isset( $anim['delayMs'] ) ? max( 0, min( 10000, intval( $anim['delayMs'] ) ) ) : 0,
-                'easing'         => isset( $anim['easing'] ) ? sanitize_text_field( $anim['easing'] ) : 'ease-out',
-                'loopEffect'     => isset( $anim['loopEffect'] ) ? sanitize_key( $anim['loopEffect'] ) : 'none',
+                'easing'         => isset( $anim['easing'] ) && ( in_array( $anim['easing'], array( 'ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear' ), true ) || preg_match( '/^cubic-bezier\\(\\s*-?[0-9.]+\\s*,\\s*-?[0-9.]+\\s*,\\s*-?[0-9.]+\\s*,\\s*-?[0-9.]+\\s*\\)$/', (string) $anim['easing'] ) ) ? (string) $anim['easing'] : 'ease-out',
+                'loopEffect'     => isset( $anim['loopEffect'] ) && in_array( $anim['loopEffect'], array( 'none', 'float', 'pulse' ), true ) ? $anim['loopEffect'] : 'none',
                 'loopDurationMs' => isset( $anim['loopDurationMs'] ) ? max( 500, min( 10000, intval( $anim['loopDurationMs'] ) ) ) : 2800,
             ),
             'responsive'   => $sanitized_responsive,
@@ -791,6 +947,10 @@ ${
             }
             $allowed_blend_modes = array( 'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'soft-light' );
             $allowed_scrim_dirs  = array( 'none', 'full', 'left', 'right', 'top', 'bottom', 'radial', 'gradient' );
+            $allowed_dividers    = array( 'none', 'wave', 'curve', 'tilt', 'triangle', 'mountains' );
+            $allowed_particles   = array( 'none', 'dust', 'polygons', 'bokeh' );
+            $top_div_in          = isset( $slide['topDivider'] ) && is_array( $slide['topDivider'] ) ? $slide['topDivider'] : array();
+            $bot_div_in          = isset( $slide['bottomDivider'] ) && is_array( $slide['bottomDivider'] ) ? $slide['bottomDivider'] : array();
             $slides_out[] = array(
                 'id'               => isset( $slide['id'] ) ? sanitize_key( $slide['id'] ) : 'slide_' . wp_generate_password( 6, false ),
                 'title'            => isset( $slide['title'] ) ? sanitize_text_field( $slide['title'] ) : 'Slide',
@@ -802,7 +962,7 @@ ${
                     'focalX'              => isset( $bg['focalX'] ) ? max( 0, min( 100, intval( $bg['focalX'] ) ) ) : 50,
                     'focalY'              => isset( $bg['focalY'] ) ? max( 0, min( 100, intval( $bg['focalY'] ) ) ) : 50,
                     'color'               => self::sanitize_safe_hex( isset( $bg['color'] ) ? $bg['color'] : '', '#0f172a' ),
-                    'gradient'            => isset( $bg['gradient'] ) ? sanitize_text_field( $bg['gradient'] ) : 'linear-gradient(135deg,#0f172a,#1e3a8a)',
+                    'gradient'            => self::sanitize_safe_gradient( isset( $bg['gradient'] ) ? $bg['gradient'] : '', 'linear-gradient(135deg,#0f172a,#1e3a8a)' ),
                     'mediaOpacity'        => isset( $bg['mediaOpacity'] ) ? max( 0, min( 1, floatval( $bg['mediaOpacity'] ) ) ) : 1,
                     'blurPx'              => isset( $bg['blurPx'] ) ? max( 0, min( 24, intval( $bg['blurPx'] ) ) ) : 0,
                     'blendMode'           => isset( $bg['blendMode'] ) && in_array( $bg['blendMode'], $allowed_blend_modes, true ) ? $bg['blendMode'] : 'normal',
@@ -814,15 +974,30 @@ ${
                     'kenBurnsDurationSec' => isset( $bg['kenBurnsDurationSec'] ) ? max( 4, min( 30, intval( $bg['kenBurnsDurationSec'] ) ) ) : 12,
                 ),
                 'layers'           => $layers_out,
-                'topDivider'       => isset( $slide['topDivider'] ) && is_array( $slide['topDivider'] ) ? $slide['topDivider'] : array( 'type' => 'none', 'color' => '#ffffff', 'height' => 48, 'flip' => false ),
-                'bottomDivider'    => isset( $slide['bottomDivider'] ) && is_array( $slide['bottomDivider'] ) ? $slide['bottomDivider'] : array( 'type' => 'none', 'color' => '#ffffff', 'height' => 48, 'flip' => false ),
-                'particles'        => isset( $slide['particles'] ) ? sanitize_key( $slide['particles'] ) : 'none',
+                'topDivider'       => array(
+                    'type'   => isset( $top_div_in['type'] ) && in_array( $top_div_in['type'], $allowed_dividers, true ) ? $top_div_in['type'] : 'none',
+                    'color'  => self::sanitize_safe_hex( isset( $top_div_in['color'] ) ? $top_div_in['color'] : '', '#ffffff' ),
+                    'height' => isset( $top_div_in['height'] ) ? max( 16, min( 160, intval( $top_div_in['height'] ) ) ) : 48,
+                    'flip'   => ! empty( $top_div_in['flip'] ),
+                ),
+                'bottomDivider'    => array(
+                    'type'   => isset( $bot_div_in['type'] ) && in_array( $bot_div_in['type'], $allowed_dividers, true ) ? $bot_div_in['type'] : 'none',
+                    'color'  => self::sanitize_safe_hex( isset( $bot_div_in['color'] ) ? $bot_div_in['color'] : '', '#ffffff' ),
+                    'height' => isset( $bot_div_in['height'] ) ? max( 16, min( 160, intval( $bot_div_in['height'] ) ) ) : 48,
+                    'flip'   => ! empty( $bot_div_in['flip'] ),
+                ),
+                'particles'        => isset( $slide['particles'] ) && in_array( $slide['particles'], $allowed_particles, true ) ? $slide['particles'] : 'none',
                 'parallaxStrength' => isset( $slide['parallaxStrength'] ) ? max( 0, min( 30, intval( $slide['parallaxStrength'] ) ) ) : 0,
             );
         }
 
         $allowed_transitions = array( 'slide', 'fade', 'zoom', 'parallax-slide' );
-        $layout_in = isset( $raw['layout'] ) && is_array( $raw['layout'] ) ? $raw['layout'] : array();
+        $layout_in   = isset( $raw['layout'] ) && is_array( $raw['layout'] ) ? $raw['layout'] : array();
+        $controls_in = isset( $raw['controls'] ) && is_array( $raw['controls'] ) ? $raw['controls'] : array();
+        $dyn_in      = isset( $raw['dynamicSource'] ) && is_array( $raw['dynamicSource'] ) ? $raw['dynamicSource'] : array();
+        $allowed_sources = array( 'wp_posts', 'woocommerce_products', 'custom_post_type' );
+        $allowed_orders  = array( 'date_desc', 'date_asc', 'title_asc', 'popularity', 'rand' );
+
         $sanitized = array(
             'id'                   => $id,
             'slug'                 => sanitize_title( $slug_raw ),
@@ -842,8 +1017,29 @@ ${
                 'contentMaxWidth'    => isset( $layout_in['contentMaxWidth'] ) ? max( 640, min( 1920, intval( $layout_in['contentMaxWidth'] ) ) ) : 1200,
                 'showSafeAreaGuides' => ! isset( $layout_in['showSafeAreaGuides'] ) || ! empty( $layout_in['showSafeAreaGuides'] ),
             ),
-            'controls'             => isset( $raw['controls'] ) && is_array( $raw['controls'] ) ? $raw['controls'] : array( 'arrows' => true, 'bullets' => true, 'autoplay' => true, 'touchSwipe' => true ),
-            'dynamicSource'        => isset( $raw['dynamicSource'] ) && is_array( $raw['dynamicSource'] ) ? $raw['dynamicSource'] : array( 'enabled' => false ),
+            'controls'             => array(
+                'arrows'             => ! isset( $controls_in['arrows'] ) || ! empty( $controls_in['arrows'] ),
+                'bullets'            => ! isset( $controls_in['bullets'] ) || ! empty( $controls_in['bullets'] ),
+                'thumbnails'         => ! empty( $controls_in['thumbnails'] ),
+                'progressBar'        => ! empty( $controls_in['progressBar'] ),
+                'autoplay'           => ! isset( $controls_in['autoplay'] ) || ! empty( $controls_in['autoplay'] ),
+                'autoplayIntervalMs' => isset( $controls_in['autoplayIntervalMs'] ) ? max( 1500, min( 20000, intval( $controls_in['autoplayIntervalMs'] ) ) ) : 5500,
+                'pauseOnHover'       => ! isset( $controls_in['pauseOnHover'] ) || ! empty( $controls_in['pauseOnHover'] ),
+                'loop'               => ! isset( $controls_in['loop'] ) || ! empty( $controls_in['loop'] ),
+                'keyboardNavigation' => ! isset( $controls_in['keyboardNavigation'] ) || ! empty( $controls_in['keyboardNavigation'] ),
+                'touchSwipe'         => ! isset( $controls_in['touchSwipe'] ) || ! empty( $controls_in['touchSwipe'] ),
+            ),
+            'dynamicSource'        => array(
+                'enabled'         => ! empty( $dyn_in['enabled'] ),
+                'sourceType'      => isset( $dyn_in['sourceType'] ) && in_array( $dyn_in['sourceType'], $allowed_sources, true ) ? $dyn_in['sourceType'] : 'wp_posts',
+                'postType'        => isset( $dyn_in['postType'] ) && '' !== sanitize_key( $dyn_in['postType'] ) ? sanitize_key( $dyn_in['postType'] ) : 'post',
+                'category'        => isset( $dyn_in['category'] ) ? sanitize_text_field( $dyn_in['category'] ) : 'all',
+                'orderBy'         => isset( $dyn_in['orderBy'] ) && in_array( $dyn_in['orderBy'], $allowed_orders, true ) ? $dyn_in['orderBy'] : 'date_desc',
+                'maxSlides'       => isset( $dyn_in['maxSlides'] ) ? max( 1, min( 20, intval( $dyn_in['maxSlides'] ) ) ) : 5,
+                'titleTemplate'   => isset( $dyn_in['titleTemplate'] ) ? sanitize_text_field( $dyn_in['titleTemplate'] ) : '{{title}}',
+                'excerptTemplate' => isset( $dyn_in['excerptTemplate'] ) ? sanitize_text_field( $dyn_in['excerptTemplate'] ) : '{{excerpt}}',
+                'ctaTemplate'     => isset( $dyn_in['ctaTemplate'] ) ? sanitize_text_field( $dyn_in['ctaTemplate'] ) : 'Read Article',
+            ),
             'slides'               => $slides_out,
             'updatedAt'            => gmdate( 'c' ),
         );
@@ -928,6 +1124,72 @@ ${
                 return current_user_can( 'manage_options' );
             },
         ) );
+
+        register_rest_route( 'prosliders/v1', '/updater', array(
+            array(
+                'methods'             => 'GET',
+                'callback'            => array( $this, 'rest_get_updater' ),
+                'permission_callback' => function() {
+                    return current_user_can( 'manage_options' );
+                },
+            ),
+            array(
+                'methods'             => 'POST',
+                'callback'            => array( $this, 'rest_save_updater' ),
+                'permission_callback' => function() {
+                    return current_user_can( 'manage_options' );
+                },
+            ),
+        ) );
+
+        register_rest_route( 'prosliders/v1', '/updater/check', array(
+            'methods'             => 'POST',
+            'callback'            => array( $this, 'rest_check_updater' ),
+            'permission_callback' => function() {
+                return current_user_can( 'update_plugins' );
+            },
+        ) );
+    }
+
+    public function rest_get_updater() {
+        if ( ! $this->ensure_updater_loaded() ) {
+            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+        }
+        $response = rest_ensure_response( ProSliders_Plugin_Updater::instance()->get_status_payload() );
+        if ( $response instanceof WP_REST_Response ) {
+            $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+        }
+        return $response;
+    }
+
+    public function rest_save_updater( WP_REST_Request $request ) {
+        if ( ! $this->ensure_updater_loaded() ) {
+            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+        }
+        $params = $request->get_json_params();
+        $enabled = ! is_array( $params ) || ! isset( $params['enabled'] ) || ! empty( $params['enabled'] );
+        $manifest_url = is_array( $params ) && isset( $params['manifestUrl'] ) ? (string) $params['manifestUrl'] : '';
+        $result = ProSliders_Plugin_Updater::instance()->save_settings( $enabled, $manifest_url );
+        if ( is_wp_error( $result ) ) {
+            return $result;
+        }
+        $response = rest_ensure_response( $result );
+        if ( $response instanceof WP_REST_Response ) {
+            $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+        }
+        return $response;
+    }
+
+    public function rest_check_updater() {
+        if ( ! $this->ensure_updater_loaded() ) {
+            return new WP_Error( 'updater_disabled', 'The Google Drive Auto-Updater module is not included in this build.', array( 'status' => 404 ) );
+        }
+        $result = ProSliders_Plugin_Updater::instance()->force_check_now();
+        $response = rest_ensure_response( $result );
+        if ( $response instanceof WP_REST_Response ) {
+            $response->header( 'Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0' );
+        }
+        return $response;
     }
 
     public function rest_sync_bundled( WP_REST_Request $request ) {
@@ -1066,7 +1328,12 @@ class ProSliders_SS3_Importer {
             return new WP_Error( 'ss3_open_failed', 'Unable to open the uploaded .ss3 archive.', array( 'status' => 400 ) );
         }
 
-        // Validate every entry name against path traversal before reading.
+        // Guard against archive bombs and unsafe entry paths before reading.
+        if ( $zip->numFiles > 250 ) {
+            $zip->close();
+            return new WP_Error( 'ss3_zip_too_many_files', 'Archive rejected because it contains too many files.', array( 'status' => 400 ) );
+        }
+        $total_uncompressed = 0;
         for ( $i = 0; $i < $zip->numFiles; $i++ ) {
             $entry_name = (string) $zip->getNameIndex( $i );
             if (
@@ -1076,6 +1343,14 @@ class ProSliders_SS3_Importer {
             ) {
                 $zip->close();
                 return new WP_Error( 'ss3_unsafe_archive', 'Archive rejected because it contains an unsafe file path.', array( 'status' => 400 ) );
+            }
+            $stat = $zip->statIndex( $i );
+            if ( is_array( $stat ) && isset( $stat['size'] ) ) {
+                $total_uncompressed += max( 0, intval( $stat['size'] ) );
+                if ( $total_uncompressed > 31457280 ) { // 30 MB uncompressed cap
+                    $zip->close();
+                    return new WP_Error( 'ss3_zip_too_large', 'Archive rejected because its uncompressed size exceeds the 30 MB limit.', array( 'status' => 400 ) );
+                }
             }
         }
 
@@ -1190,6 +1465,23 @@ class ProSliders_Dynamic_Generator {
             'post_status'    => 'publish',
         );
 
+        $order_by = isset( $cfg['orderBy'] ) ? (string) $cfg['orderBy'] : 'date_desc';
+        if ( 'date_asc' === $order_by ) {
+            $args['orderby'] = 'date';
+            $args['order']   = 'ASC';
+        } elseif ( 'title_asc' === $order_by ) {
+            $args['orderby'] = 'title';
+            $args['order']   = 'ASC';
+        } elseif ( 'rand' === $order_by ) {
+            $args['orderby'] = 'rand';
+        } elseif ( 'popularity' === $order_by ) {
+            $args['orderby'] = 'comment_count';
+            $args['order']   = 'DESC';
+        } else {
+            $args['orderby'] = 'date';
+            $args['order']   = 'DESC';
+        }
+
         if ( ! empty( $cfg['category'] ) && 'all' !== $cfg['category'] ) {
             $args['category_name'] = sanitize_text_field( $cfg['category'] );
         }
@@ -1209,15 +1501,18 @@ class ProSliders_Dynamic_Generator {
                 $slide['background']['type'] = 'image';
                 $slide['background']['imageUrl'] = esc_url_raw( $thumb );
             }
-            foreach ( $slide['layers'] as &$layer ) {
-                $layer['content'] = str_replace(
-                    array( '{{title}}', '{{excerpt}}', '{{date}}' ),
-                    array( get_the_title(), wp_trim_words( get_the_excerpt(), 22 ), get_the_date() ),
-                    $layer['content']
-                );
-                if ( isset( $layer['type'] ) && 'button' === $layer['type'] ) {
-                    $layer['subValue'] = get_permalink( $post_id );
+            if ( isset( $slide['layers'] ) && is_array( $slide['layers'] ) ) {
+                foreach ( $slide['layers'] as &$layer ) {
+                    $layer['content'] = str_replace(
+                        array( '{{title}}', '{{excerpt}}', '{{date}}' ),
+                        array( get_the_title(), wp_trim_words( get_the_excerpt(), 22 ), get_the_date() ),
+                        isset( $layer['content'] ) ? (string) $layer['content'] : ''
+                    );
+                    if ( isset( $layer['type'] ) && 'button' === $layer['type'] ) {
+                        $layer['subValue'] = get_permalink( $post_id );
+                    }
                 }
+                unset( $layer );
             }
             $generated[] = $slide;
         }
@@ -1240,7 +1535,7 @@ class ProSliders_Dynamic_Generator {
     if (typeof raw !== 'string') return '';
     const trimmed = raw.trim();
     if (!trimmed || /[\\r\\n"'()]/.test(trimmed)) return '';
-    if (trimmed.startsWith('#') || trimmed.startsWith('/')) return trimmed;
+    if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) return trimmed;
     if (allowImageData && /^data:image\\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
       return trimmed;
     }
@@ -1360,6 +1655,7 @@ class ProSliders_Dynamic_Generator {
     let current = 0;
     let timer = null;
     let touchStartX = 0;
+    let touchStartY = 0;
 
     const layout = config.layout || {};
     const explicitMode = (root.getAttribute('data-layout-mode') || '').trim();
@@ -1736,7 +2032,33 @@ class ProSliders_Dynamic_Generator {
       });
     }
 
-    function buildSlideFrame(slide, animateMedia) {
+    const reducedMotion = Boolean(
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+    const prefetchedUrls = {};
+    let isInViewport = true;
+
+    function prefetchNextSlideImage(currentIndex) {
+      if (!config.slides || config.slides.length <= 1) return;
+      const nextSlide = config.slides[(currentIndex + 1) % config.slides.length];
+      const bg = nextSlide && nextSlide.background;
+      if (!bg || (bg.type !== 'image' && bg.type !== 'video')) return;
+      const nextUrl = sanitizeSafeUrl(bg.imageUrl || '', true);
+      if (!nextUrl || prefetchedUrls[nextUrl]) return;
+      prefetchedUrls[nextUrl] = true;
+      const runPrefetch = function () {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = nextUrl;
+      };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(runPrefetch, { timeout: 1200 });
+      } else {
+        window.setTimeout(runPrefetch, 250);
+      }
+    }
+
+    function buildSlideFrame(slide, animateMedia, isInitialSlide) {
       const frame = document.createElement('div');
       frame.className = 'ss-slide is-active';
       const bg = slide.background || {};
@@ -1747,7 +2069,7 @@ class ProSliders_Dynamic_Generator {
       const mediaInner = document.createElement('div');
       mediaInner.className = 'ss-media-inner';
 
-      if (animateMedia && bg.kenBurns && bg.kenBurns !== 'none') {
+      if (animateMedia && !reducedMotion && bg.kenBurns && bg.kenBurns !== 'none') {
         const kbMap = { zoomIn: 'ssKbIn', zoomOut: 'ssKbOut', panLeft: 'ssKbPanLeft', panRight: 'ssKbPanRight' };
         if (kbMap[bg.kenBurns]) {
           const kbDur = Math.max(5, Number(bg.kenBurnsDurationSec) || 12) + 's';
@@ -1767,10 +2089,11 @@ class ProSliders_Dynamic_Generator {
         mediaNode = document.createElement('video');
         mediaNode.className = 'ss-media-el';
         mediaNode.src = safeBgVid;
-        mediaNode.autoplay = true;
+        mediaNode.autoplay = !reducedMotion && isInViewport && !document.hidden;
         mediaNode.muted = true;
         mediaNode.loop = true;
         mediaNode.playsInline = true;
+        mediaNode.preload = isInitialSlide ? 'metadata' : 'none';
         if (safeBgImg) mediaNode.poster = safeBgImg;
         mediaNode.style.objectPosition = (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%';
       } else if ((bg.type === 'image' || bg.type === 'video') && safeBgImg) {
@@ -1778,7 +2101,14 @@ class ProSliders_Dynamic_Generator {
         mediaNode.className = 'ss-media-el';
         mediaNode.src = safeBgImg;
         mediaNode.alt = bg.imageAlt || slide.title || 'Slide background';
-        if (root.getAttribute('data-lazy') === '1') mediaNode.loading = 'lazy';
+        mediaNode.decoding = 'async';
+        if (isInitialSlide) {
+          mediaNode.loading = 'eager';
+          try { mediaNode.fetchPriority = 'high'; } catch (e) {}
+          mediaNode.setAttribute('fetchpriority', 'high');
+        } else if (root.getAttribute('data-lazy') === '1') {
+          mediaNode.loading = 'lazy';
+        }
         mediaNode.style.objectPosition = (bg.focalX !== undefined ? bg.focalX : 50) + '% ' + (bg.focalY !== undefined ? bg.focalY : 50) + '%';
       } else if (bg.type === 'gradient') {
         mediaNode = document.createElement('div');
@@ -1821,7 +2151,8 @@ class ProSliders_Dynamic_Generator {
 
     function renderSlide(index, direction, animateTransition) {
       const slide = config.slides[index];
-      const nextFrame = buildSlideFrame(slide, true);
+      const isInitialSlide = index === 0 && !animateTransition;
+      const nextFrame = buildSlideFrame(slide, true, isInitialSlide);
       const transType = config.transition || 'slide';
       const transDur = Math.min(1500, Math.max(250, Number(config.transitionDurationMs) || 600));
 
@@ -1830,8 +2161,9 @@ class ProSliders_Dynamic_Generator {
         cleanupTimer = null;
       }
 
-      if (animateTransition && activeFrameEl && activeFrameEl.parentNode === stage) {
+      if (animateTransition && !reducedMotion && activeFrameEl && activeFrameEl.parentNode === stage) {
         const outgoing = activeFrameEl;
+        outgoing.querySelectorAll('video').forEach(function (v) { try { v.pause(); } catch (e) {} });
         outgoing.style.zIndex = '1';
         outgoing.style.pointerEvents = 'none';
         outgoing.style.animation = getSlideTransitionAnimation(transType, 'out', direction || 'next', transDur);
@@ -1843,11 +2175,15 @@ class ProSliders_Dynamic_Generator {
           cleanupTimer = null;
         }, transDur + 60);
       } else {
+        if (activeFrameEl) {
+          activeFrameEl.querySelectorAll('video').forEach(function (v) { try { v.pause(); } catch (e) {} });
+        }
         stage.replaceChildren(nextFrame);
       }
 
       activeFrameEl = nextFrame;
       updateDots();
+      prefetchNextSlideImage(index);
     }
 
     function goTo(nextIdx, explicitDir) {
@@ -1898,30 +2234,102 @@ class ProSliders_Dynamic_Generator {
     }
 
     if (config.controls && config.controls.touchSwipe) {
-      root.addEventListener('touchstart', function (e) { touchStartX = e.touches[0].clientX; }, { passive: true });
+      root.addEventListener('touchstart', function (e) {
+        if (!e.touches || !e.touches.length) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }, { passive: true });
       root.addEventListener('touchend', function (e) {
+        if (!e.changedTouches || !e.changedTouches.length) return;
         const dx = e.changedTouches[0].clientX - touchStartX;
-        if (Math.abs(dx) > 40) goTo(dx < 0 ? current + 1 : current - 1);
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          goTo(dx < 0 ? current + 1 : current - 1);
+        }
       }, { passive: true });
     }
 
-    if (config.controls && config.controls.autoplay && config.slides.length > 1) {
-      const start = function () {
-        timer = window.setInterval(function () { goTo(current + 1); }, config.controls.autoplayIntervalMs || 5500);
-      };
-      const stop = function () { if (timer) window.clearInterval(timer); };
-      start();
-      if (config.controls.pauseOnHover) {
-        root.addEventListener('mouseenter', stop);
-        root.addEventListener('mouseleave', start);
-      }
+    if (config.controls && config.controls.keyboardNavigation && config.slides.length > 1) {
+      if (!root.hasAttribute('tabindex')) root.setAttribute('tabindex', '0');
+      root.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          goTo(current + 1);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          goTo(current - 1);
+        }
+      });
     }
+
+    let isHovered = false;
+    const stopAutoplay = function () {
+      if (timer) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const startAutoplay = function () {
+      stopAutoplay();
+      if (
+        !config.controls ||
+        !config.controls.autoplay ||
+        config.slides.length <= 1 ||
+        document.hidden ||
+        !isInViewport ||
+        (config.controls.pauseOnHover && isHovered)
+      ) {
+        return;
+      }
+      timer = window.setInterval(function () { goTo(current + 1); }, config.controls.autoplayIntervalMs || 5500);
+    };
+
+    const syncViewportAndMediaState = function () {
+      const shouldPause = !isInViewport || document.hidden;
+      root.classList.toggle('ps-offscreen', shouldPause);
+      root.querySelectorAll('video').forEach(function (v) {
+        try {
+          if (shouldPause || reducedMotion) v.pause();
+          else v.play().catch(function () {});
+        } catch (e) {}
+      });
+      if (shouldPause) stopAutoplay();
+      else startAutoplay();
+    };
+
+    if (config.controls && config.controls.pauseOnHover && config.controls.autoplay && config.slides.length > 1) {
+      root.addEventListener('mouseenter', function () { isHovered = true; stopAutoplay(); });
+      root.addEventListener('mouseleave', function () { isHovered = false; startAutoplay(); });
+    }
+
+    document.addEventListener('visibilitychange', syncViewportAndMediaState);
+
+    if (typeof IntersectionObserver !== 'undefined') {
+      const io = new IntersectionObserver(function (entries) {
+        if (!entries || !entries.length) return;
+        isInViewport = entries[0].isIntersecting;
+        syncViewportAndMediaState();
+      }, { threshold: 0.05 });
+      io.observe(root);
+    }
+
+    startAutoplay();
+
+    const syncViewportWidth = function () {
+      if (!isFullWidth) return;
+      const vw = document.documentElement && document.documentElement.clientWidth;
+      if (vw && vw > 0) {
+        root.style.setProperty('--ps-vw', vw + 'px');
+      }
+    };
+    syncViewportWidth();
 
     renderSlide(0);
     renderStaticOverlay();
 
     let resizeTimer = null;
     const scheduleRefresh = function () {
+      syncViewportWidth();
       if (resizeTimer) window.clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(refreshAllLayers, 60);
     };
@@ -1946,17 +2354,23 @@ class ProSliders_Dynamic_Generator {
 })();
 `;
 
-  const frontendCss = `/* ${config.pluginName} Frontend Stylesheet v${config.version} */
+  const frontendCss = `/*! ${config.pluginName} Frontend Stylesheet v${config.version} */
 .prosliders-root {
   position: relative;
   box-sizing: border-box;
   width: 100%;
   height: var(--ss-height-desktop, 580px);
   overflow: hidden;
+  contain: layout style paint;
   border-radius: 0;
   background-color: #0f172a;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+.prosliders-root.ps-offscreen,
+.prosliders-root.ps-offscreen * {
+  animation-play-state: paused !important;
 }
 
 .prosliders-root *,
@@ -1979,6 +2393,10 @@ class ProSliders_Dynamic_Generator {
   right: 50%;
   margin-left: -50vw;
   margin-right: -50vw;
+  width: var(--ps-vw, 100vw);
+  max-width: var(--ps-vw, 100vw);
+  margin-left: calc(var(--ps-vw, 100vw) / -2);
+  margin-right: calc(var(--ps-vw, 100vw) / -2);
 }
 
 @media (max-width: 1024px) {
@@ -1989,12 +2407,20 @@ class ProSliders_Dynamic_Generator {
   .prosliders-root { height: var(--ss-height-mobile, 420px); }
 }
 
+@media (max-height: 480px) and (orientation: landscape) {
+  .prosliders-root { height: min(var(--ss-height-mobile, 420px), 85svh); }
+}
+
 .ss-stage, .ss-slide {
   position: absolute;
   inset: 0;
   overflow: hidden;
   background-size: cover;
   background-position: center;
+}
+
+.prosliders-root .ss-stage {
+  touch-action: pan-y;
 }
 
 .ss-media-wrap,
@@ -2128,36 +2554,47 @@ class ProSliders_Dynamic_Generator {
 @keyframes ssTransParallaxInPrev { from { transform: translate3d(-100%, 0, 0); filter: brightness(0.9); } to { transform: translate3d(0, 0, 0); filter: brightness(1); } }
 @keyframes ssTransParallaxOutPrev { from { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; } to { transform: translate3d(28%, 0, 0) scale3d(0.96, 0.96, 1); opacity: 0.45; } }
 
-.ss-arrow {
+.prosliders-root .ss-arrow {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
   z-index: 25;
   width: 44px;
   height: 44px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.28);
   border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.6);
+  background: rgba(15, 23, 42, 0.65);
+  background-image: none;
+  box-shadow: none;
   color: #ffffff;
   font-size: 24px;
+  font-weight: 400;
   line-height: 1;
+  text-transform: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
 }
+.prosliders-root .ss-arrow:hover {
+  background: rgba(15, 23, 42, 0.88);
+  color: #ffffff;
+}
 .ss-prev { left: 16px; }
 .ss-next { right: 16px; }
 
 @media (max-width: 640px) {
-  .ss-arrow {
+  .prosliders-root .ss-arrow {
     top: auto;
     bottom: 12px;
     transform: none;
-    width: 36px;
-    height: 36px;
-    font-size: 20px;
+    width: 42px;
+    height: 42px;
+    font-size: 22px;
   }
   .ss-prev { left: 12px; }
   .ss-next { right: 12px; }
@@ -2171,24 +2608,36 @@ class ProSliders_Dynamic_Generator {
   z-index: 25;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 6px 12px;
   border-radius: 9999px;
   background: rgba(15, 23, 42, 0.55);
 }
 
-.ss-dot {
+.prosliders-root .ss-dot {
+  position: relative;
   width: 9px;
   height: 9px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.45);
+  background-image: none;
+  box-shadow: none;
   cursor: pointer;
   transition: transform 140ms ease, background-color 140ms ease;
 }
 
-.ss-dot.is-active {
+.prosliders-root .ss-dot::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.prosliders-root .ss-dot.is-active {
   background: #ffffff;
   transform: scale(1.2);
 }
@@ -2224,9 +2673,47 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 
 == Changelog ==
 = ${config.version} =
+* Added one-click "Check for updates" links directly on the ${config.pluginName} row in WordPress Plugins -> Installed Plugins (both under the plugin title next to Deactivate and under the description next to Version/View details), backed by a nonce-protected admin-post handler and native dismissible WordPress status notices.
+* Added an "Open ${config.pluginName}" quick link next to Deactivate on Plugins -> Installed Plugins for site administrators.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.9.3 =
+* Fixed REST API update checks returning "The Google Drive Auto-Updater module is not included in this build." by lazily loading includes/class-plugin-updater.php inside updater REST callbacks (since WordPress defines REST_REQUEST after plugins load) while preserving zero frontend overhead.
+* Hardened force_check_now() for REST API context by loading wp-admin/includes/plugin.php before invoking wp_update_plugins(), and added clear guidance when a manifest is initialized but not yet published or lacks public link-viewer sharing.
+
+= 1.9.2 =
+* Standardized Google Drive update manifest links to the canonical https://drive.google.com/uc?export=download&id=<ID> format with strict 10-128 character file ID validation across Studio, WordPress Admin, and PHP updater (while retaining confirm=t direct download links for compiled ZIP archives).
+* Unified the Embedded WordPress Plugin Updater Settings card across Studio's Drive & Updates and Package & Code tabs with Auto-Managed by Google Drive status, an Enable Self-Hosted Drive Updater switch, confirmed empty-folder manifest initialization, and a collapsible Manual Override disclosure.
+
+= 1.9.1 =
+* Added automatic Google Drive share-link conversion across ProSliders Studio, WordPress Admin -> ${config.pluginName} -> Updates, and ProSliders_Plugin_Updater PHP validation (standard /file/d/.../view, /open?id=..., and /uc?id=... links automatically normalize to direct HTTPS download URLs while clearly flagging Google Drive folder links).
+* Improved plugin upgrade auto-fill so upgrading from an unlinked plugin build to a Drive-linked ZIP automatically adopts the baked-in PROSLIDERS_DEFAULT_UPDATE_URL, plus added a one-click 'Use Bundled Drive URL' restore control in WP Admin.
+
+= 1.9.0 =
+* Added native Google Drive Release Publishing & WordPress Auto-Updater: bundles includes/class-plugin-updater.php (loaded in Admin/Cron/REST/CLI contexts only with zero frontend impact), Update URI header, pre_set_site_transient_update_plugins (with no_update registration for WordPress's native Enable auto-updates toggle), plugins_api changelog modal, HTTPS Google Drive host allowlist, and strict SHA-256 checksum verification before package extraction.
+* Added Google Drive Updates management modal inside WordPress Admin -> ${config.pluginName} (view/edit Manifest URL, inspect SHA-256 verification status, run Check for Updates Now via authenticated REST API, and jump directly to WordPress Plugins).
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.8.4 =
+* Fixed PHP parse error in ProSliders_Plugin::sanitize_safe_url() caused by an unescaped single-quote character inside the control-character validation regex (replaced with hex escape \x27).
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.8.3 =
+* Performance & Core Web Vitals optimization release: added conditional head enqueueing so ProSliders CSS and deferred JS load only on WordPress pages containing a slider, added automatic first-slide LCP image preload hints (<link rel="preload" as="image" fetchpriority="high">), and added inline responsive height variables on the slider container for 0.00 CLS before JavaScript runs.
+* Added IntersectionObserver viewport pause/resume (.ps-offscreen) so sliders scrolled out of view or in background tabs automatically pause autoplay timers, background videos, Ken Burns motion, and loop animations; added idle next-slide image prefetching and eager LCP loading on slide 1 with lazy decoding on subsequent slides.
+* Added built-in deterministic CSS and JavaScript asset minification for generated WordPress plugin packages (enabled by default, with compact bundled slider JSON), plus requestAnimationFrame-throttled drag/resize in the WP Admin visual builder.
+* Full prefers-reduced-motion compliance in both CSS and JavaScript across transitions, Ken Burns, parallax, and background video autoplay.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.8.2 =
+* Improved responsiveness across phones (360px-390px), tablets (768px-1024px), and mobile landscape viewports across the WordPress Admin Builder, Gutenberg Block Preview, and live Frontend runtime—including fluid canvas sizing, scrollbar-safe full-width breakout measurement, orientation-aware mobile landscape height capping, larger touch targets, and WordPress Admin forms.css isolation.
+* Fixed frontend autoplay interval stacking and background-tab drift (with visibilitychange pausing), added vertical-scroll-safe 2D touch swipe detection, wired keyboard ArrowLeft/ArrowRight slide navigation, and isolated frontend slider buttons from aggressive theme styles.
+* Hardened PHP REST sanitization (strict CSS color, gradient, animation, divider, control, and dynamic source validation), added ZIP-bomb file/size guards to the .ss3 importer, fixed dynamic query ordering and PHP loop reference cleanup, and added pointercancel + modal keyboard guards in the WP Admin Builder.
+* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
+
+= 1.8.1 =
 * Fixed vertical canvas jumping when clicking layer elements in the WordPress Admin visual editor by locking the 3-pane desktop workspace to a fixed viewport height with independently scrolling sidebars, pinning the Inspector tab bar and Animation Timeline, and preserving panel scroll positions across re-renders.
 * Relaxed outer layout height on tablet and mobile viewports (<=960px) so panels stack naturally without nested scroll traps.
-* Compatible with WordPress ${config.testedUpTo} and PHP ${config.requiresPhp}+.
 
 = 1.8.0 =
 * Fixed missing Dark Scrim overlay inside the WordPress Admin Live Preview modal and fixed missing slide-change transitions across both WP Admin Preview and the live WordPress frontend.
@@ -2270,69 +2757,95 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
 * Native Smart Slider 3 (.ss3) archive import and shortcode migration alias ([smartslider3]).
 `;
 
+  const shouldMinify = config.minifyAssets !== false;
+  const packJs = (raw: string) => ({
+    content: shouldMinify ? minifyJs(raw) : raw,
+    rawSizeBytes: raw.length,
+  });
+  const packCss = (raw: string) => ({
+    content: shouldMinify ? minifyCss(raw) : raw,
+    rawSizeBytes: raw.length,
+  });
+
+  const packedFrontendJs = packJs(frontendJs);
+  const packedFrontendCss = packCss(frontendCss);
+
   const files: GeneratedPluginFile[] = [
     {
       path: `${slug}/${slug}.php`,
       language: 'php',
-      description: 'Main WordPress plugin bootstrap, upgrade auto-merge, shortcodes, REST CRUD & Sync API, and WP Admin hooks',
+      description: 'Main WordPress plugin bootstrap, conditional head enqueueing, LCP preload, REST CRUD & Sync API, and WP Admin hooks',
       content: mainPhp,
+      rawSizeBytes: mainPhp.length,
     },
     {
       path: `${slug}/assets/js/prosliders-frontend.js`,
       language: 'javascript',
-      description: 'Zero-dependency frontend responsive slider & animation runtime',
-      content: frontendJs,
+      description: 'Zero-dependency frontend slider runtime with IntersectionObserver off-screen pause, idle prefetch, and reduced-motion support',
+      content: packedFrontendJs.content,
+      rawSizeBytes: packedFrontendJs.rawSizeBytes,
     },
     {
       path: `${slug}/assets/css/prosliders-frontend.css`,
       language: 'css',
-      description: 'Responsive breakpoints, full-width boxed-content layout, keyframe animations, and WCAG focus styles',
-      content: frontendCss,
+      description: 'Responsive breakpoints, paint containment, off-screen animation pause, keyframe animations, and WCAG focus styles',
+      content: packedFrontendCss.content,
+      rawSizeBytes: packedFrontendCss.rawSizeBytes,
     },
     {
       path: `${slug}/data/bundled-sliders.json`,
       language: 'json',
       description: `Pre-bundled JSON definitions for ${projects.length} studio slider(s) (Build ${buildId})`,
       content: bundledJson,
+      rawSizeBytes: rawBundledJson.length,
     },
     {
       path: `${slug}/readme.txt`,
       language: 'text',
       description: 'WordPress.org compatible plugin readme & changelog',
       content: readmeTxt,
+      rawSizeBytes: readmeTxt.length,
     },
   ];
 
   if (config.includeAdminEditor) {
+    const packedAdminJs = packJs(generateWordPressAdminEditorJs(config));
+    const packedAdminCss = packCss(generateWordPressAdminEditorCss(config));
     files.push(
       {
         path: `${slug}/assets/js/prosliders-admin-editor.js`,
         language: 'javascript',
-        description: 'Embedded WP Admin drag-and-drop visual editor, Static Overlay, wp.media picker, and .ss3 uploader',
-        content: generateWordPressAdminEditorJs(config),
+        description: 'Embedded WP Admin drag-and-drop visual editor with rAF interaction throttling, Static Overlay, wp.media picker, and .ss3 uploader',
+        content: packedAdminJs.content,
+        rawSizeBytes: packedAdminJs.rawSizeBytes,
       },
       {
         path: `${slug}/assets/css/prosliders-admin-editor.css`,
         language: 'css',
         description: 'Scoped WordPress Admin visual editor styles with full-screen mode',
-        content: generateWordPressAdminEditorCss(config),
+        content: packedAdminCss.content,
+        rawSizeBytes: packedAdminCss.rawSizeBytes,
       }
     );
   }
 
   if (config.includeGutenbergBlock) {
+    const packedBlockJs = packJs(gutenbergJs);
+    const packedBlockCss = packCss(gutenbergEditorCss);
     files.push(
       {
         path: `${slug}/assets/js/prosliders-block.js`,
         language: 'javascript',
         description: 'Gutenberg block with live interactive preview, toolbar, inspector, and inserter card',
-        content: gutenbergJs,
+        content: packedBlockJs.content,
+        rawSizeBytes: packedBlockJs.rawSizeBytes,
       },
       {
         path: `${slug}/assets/css/prosliders-block-editor.css`,
         language: 'css',
         description: 'Scoped Gutenberg block editor live preview styles',
-        content: gutenbergEditorCss,
+        content: packedBlockCss.content,
+        rawSizeBytes: packedBlockCss.rawSizeBytes,
       }
     );
   }
@@ -2343,6 +2856,7 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
       language: 'php',
       description: 'Native PHP ZipArchive Smart Slider 3 (.ss3) upload & archive importer',
       content: ss3ImporterPhp,
+      rawSizeBytes: ss3ImporterPhp.length,
     });
   }
 
@@ -2352,6 +2866,18 @@ Responsive WordPress drag-and-drop slider plugin with a built-in WordPress Admin
       language: 'php',
       description: 'WP_Query & WooCommerce dynamic slide generator',
       content: dynamicGenPhp,
+      rawSizeBytes: dynamicGenPhp.length,
+    });
+  }
+
+  if (config.includeAutoUpdater !== false) {
+    const updaterPhp = generateWordPressPluginUpdaterPhp(config, slug);
+    files.push({
+      path: `${slug}/includes/class-plugin-updater.php`,
+      language: 'php',
+      description: 'Native WordPress 6.7+ Google Drive auto-updater with Update URI, Auto-Updates support, and SHA-256 package verification',
+      content: updaterPhp,
+      rawSizeBytes: updaterPhp.length,
     });
   }
 
@@ -2362,6 +2888,7 @@ export async function buildWordPressPluginZipBytes(
   projects: SliderProject[],
   config: WordPressPluginConfig = DEFAULT_WP_PLUGIN_CONFIG
 ): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   const files = generateWordPressPluginFiles(projects, config);
   for (const file of files) {

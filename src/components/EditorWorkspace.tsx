@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BarChart3,
@@ -122,9 +122,16 @@ export function EditorWorkspace({
   const selectedLayer =
     activeLayers.find((l) => l.id === selectedLayerId) || null;
 
-  const commitProject = (next: SliderProject) => {
+  const pushHistorySnapshot = () => {
     setUndoStack((prev) => [...prev.slice(-24), project]);
     setRedoStack([]);
+  };
+
+  const commitProject = (next: SliderProject, skipHistory = false) => {
+    if (!skipHistory) {
+      setUndoStack((prev) => [...prev.slice(-24), project]);
+      setRedoStack([]);
+    }
     onChangeProject({ ...next, updatedAt: new Date().toISOString() });
   };
 
@@ -144,60 +151,80 @@ export function EditorWorkspace({
     onChangeProject(next);
   };
 
+  const undoRedoRef = useRef({ handleUndo, handleRedo });
+  undoRedoRef.current = { handleUndo, handleRedo };
+
   // Global Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         const tag = (e.target as HTMLElement | null)?.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
         e.preventDefault();
-        if (e.shiftKey) handleRedo();
-        else handleUndo();
+        if (e.shiftKey) undoRedoRef.current.handleRedo();
+        else undoRedoRef.current.handleUndo();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   if (!activeSlide) {
     return null;
   }
 
-  const updateSlide = (updatedSlide: Slide) => {
-    commitProject({
-      ...project,
-      slides: project.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s)),
-    });
+  const updateSlide = (updatedSlide: Slide, skipHistory = false) => {
+    commitProject(
+      {
+        ...project,
+        slides: project.slides.map((s) => (s.id === updatedSlide.id ? updatedSlide : s)),
+      },
+      skipHistory
+    );
   };
 
-  const updateStaticOverlay = (updatedOverlay: StaticOverlayConfig | undefined) => {
-    commitProject({
-      ...project,
-      staticOverlay: updatedOverlay,
-    });
+  const updateStaticOverlay = (
+    updatedOverlay: StaticOverlayConfig | undefined,
+    skipHistory = false
+  ) => {
+    commitProject(
+      {
+        ...project,
+        staticOverlay: updatedOverlay,
+      },
+      skipHistory
+    );
     if (!updatedOverlay && editTarget === 'static-overlay') {
       setEditTarget('slide');
       setSelectedLayerId(pickInitialLayerId(activeSlide.layers));
     }
   };
 
-  const updateActiveLayers = (nextLayers: SlideLayer[]) => {
+  const updateActiveLayers = (nextLayers: SlideLayer[], skipHistory = false) => {
     if (isEditingStaticOverlay && staticOverlay) {
-      updateStaticOverlay({
-        ...staticOverlay,
-        layers: nextLayers,
-      });
+      updateStaticOverlay(
+        {
+          ...staticOverlay,
+          layers: nextLayers,
+        },
+        skipHistory
+      );
     } else {
-      updateSlide({
-        ...activeSlide,
-        layers: nextLayers,
-      });
+      updateSlide(
+        {
+          ...activeSlide,
+          layers: nextLayers,
+        },
+        skipHistory
+      );
     }
   };
 
-  const updateLayer = (updatedLayer: SlideLayer) => {
+  const updateLayer = (updatedLayer: SlideLayer, options?: { skipHistory?: boolean }) => {
     updateActiveLayers(
-      activeLayers.map((l) => (l.id === updatedLayer.id ? updatedLayer : l))
+      activeLayers.map((l) => (l.id === updatedLayer.id ? updatedLayer : l)),
+      Boolean(options?.skipHistory)
     );
   };
 
@@ -343,7 +370,10 @@ export function EditorWorkspace({
               key={mode}
               type="button"
               onClick={() => setDevice(mode)}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              aria-label={`${label} view`}
+              aria-pressed={device === mode}
+              title={`${label} view`}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 sm:py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                 device === mode
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -362,7 +392,7 @@ export function EditorWorkspace({
             onClick={handleUndo}
             disabled={undoStack.length === 0}
             aria-label="Undo"
-            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-35"
           >
             <Undo2 className="h-4 w-4" />
           </button>
@@ -371,7 +401,7 @@ export function EditorWorkspace({
             onClick={handleRedo}
             disabled={redoStack.length === 0}
             aria-label="Redo"
-            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 disabled:opacity-35"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 disabled:opacity-35"
           >
             <Redo2 className="h-4 w-4" />
           </button>
@@ -380,7 +410,7 @@ export function EditorWorkspace({
             onClick={() => setShowGrid((g) => !g)}
             aria-pressed={showGrid}
             aria-label="Toggle canvas grid"
-            className={`rounded-md p-2 transition-colors ${
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors ${
               showGrid
                 ? 'bg-blue-50 text-blue-700'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -540,7 +570,7 @@ export function EditorWorkspace({
                           ? 'Visible on regular slides'
                           : 'Hidden while editing slides'
                       }
-                      className={`rounded p-1 transition-colors ${
+                      className={`inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded transition-colors ${
                         staticOverlay.showInEditor
                           ? 'text-indigo-600 hover:bg-indigo-100'
                           : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
@@ -559,7 +589,7 @@ export function EditorWorkspace({
                         updateStaticOverlay(undefined);
                       }}
                       aria-label="Remove static overlay"
-                      className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      className="inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -599,6 +629,8 @@ export function EditorWorkspace({
                             src={slide.background.imageUrl}
                             alt={slide.title}
                             referrerPolicy="no-referrer"
+                            loading="lazy"
+                            decoding="async"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -626,7 +658,7 @@ export function EditorWorkspace({
                         type="button"
                         onClick={() => handleDuplicateSlide(slide)}
                         aria-label={`Duplicate slide ${slide.title}`}
-                        className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                        className="inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </button>
@@ -635,7 +667,7 @@ export function EditorWorkspace({
                           type="button"
                           onClick={() => handleDeleteSlide(slide.id)}
                           aria-label={`Delete slide ${slide.title}`}
-                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          className="inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -699,7 +731,7 @@ export function EditorWorkspace({
                               updateLayer({ ...layer, visible: !layer.visible })
                             }
                             aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
-                            className="rounded p-1 text-slate-400 hover:text-slate-700"
+                            className="inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded text-slate-400 hover:text-slate-700"
                           >
                             {layer.visible ? (
                               <Eye className="h-3.5 w-3.5" />
@@ -713,7 +745,7 @@ export function EditorWorkspace({
                               updateLayer({ ...layer, locked: !layer.locked })
                             }
                             aria-label={`${layer.locked ? 'Unlock' : 'Lock'} ${layer.name}`}
-                            className="rounded p-1 text-slate-400 hover:text-slate-700"
+                            className="inline-flex h-8 w-8 lg:h-7 lg:w-7 items-center justify-center rounded text-slate-400 hover:text-slate-700"
                           >
                             {layer.locked ? (
                               <Lock className="h-3.5 w-3.5 text-amber-600" />
@@ -746,6 +778,7 @@ export function EditorWorkspace({
               if (id) setInspectorTab('layer');
             }}
             onUpdateLayer={updateLayer}
+            onRecordHistorySnapshot={pushHistorySnapshot}
             onDeleteLayer={handleDeleteLayer}
           />
 

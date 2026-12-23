@@ -37,11 +37,12 @@ interface EditorCanvasProps {
   playKey: number;
   showGrid: boolean;
   onSelectLayer: (id: string | null) => void;
-  onUpdateLayer: (updated: SlideLayer) => void;
+  onUpdateLayer: (updated: SlideLayer, options?: { skipHistory?: boolean }) => void;
+  onRecordHistorySnapshot?: () => void;
   onDeleteLayer: (id: string) => void;
 }
 
-export function EditorCanvas({
+export const EditorCanvas = React.memo(function EditorCanvas({
   project,
   slide,
   staticOverlay,
@@ -52,13 +53,22 @@ export function EditorCanvas({
   showGrid,
   onSelectLayer,
   onUpdateLayer,
+  onRecordHistorySnapshot,
   onDeleteLayer,
 }: EditorCanvasProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const contentBoxRef = useRef<HTMLDivElement | null>(null);
+  const activePointerCleanupRef = useRef<(() => void) | null>(null);
   const [stageWidthPx, setStageWidthPx] = useState<number>(project.width);
   const [snapGuides, setSnapGuides] = useState<{ x: boolean; y: boolean }>({ x: false, y: false });
   const [bgImgError, setBgImgError] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      activePointerCleanupRef.current?.();
+      activePointerCleanupRef.current = null;
+    };
+  }, []);
 
   const layout = resolveSliderLayout(project);
   const isFullWidthDesktop = layout.mode === 'fullwidth' && device === 'desktop';
@@ -95,6 +105,7 @@ export function EditorCanvas({
   // Keyboard nudge & delete for selected layer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -135,7 +146,11 @@ export function EditorCanvas({
   }, [selectedLayerId, editableLayers, device, onUpdateLayer, onDeleteLayer]);
 
   const stageWidthStyle =
-    device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
+    device === 'mobile'
+      ? 'min(100%, 390px)'
+      : device === 'tablet'
+      ? 'min(100%, 768px)'
+      : '100%';
   const baselineWidth =
     device === 'mobile'
       ? 390
@@ -158,16 +173,32 @@ export function EditorCanvas({
     const measureEl = contentBoxRef.current || stageRef.current;
     if (layer.locked || !measureEl) return;
 
+    activePointerCleanupRef.current?.();
+
     const rect = measureEl.getBoundingClientRect();
     const layerRect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const renderedWidthPct = rect.width > 0 ? (layerRect.width / rect.width) * 100 : layer.width;
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
     const startClientY = e.clientY;
+    let recordedSnapshot = false;
+    let rafId = 0;
+    let pendingEvent: PointerEvent | null = null;
+    let lastGuideX = false;
+    let lastGuideY = false;
 
-    const handleMove = (moveEvent: PointerEvent) => {
-      const dxPct = ((moveEvent.clientX - startClientX) / rect.width) * 100;
-      const dyPct = ((moveEvent.clientY - startClientY) / rect.height) * 100;
+    const flushDrag = () => {
+      rafId = 0;
+      const moveEvent = pendingEvent;
+      if (!moveEvent) return;
+      pendingEvent = null;
+
+      if (!recordedSnapshot) {
+        onRecordHistorySnapshot?.();
+        recordedSnapshot = true;
+      }
+      const dxPct = rect.width > 0 ? ((moveEvent.clientX - startClientX) / rect.width) * 100 : 0;
+      const dyPct = rect.height > 0 ? ((moveEvent.clientY - startClientY) / rect.height) * 100 : 0;
 
       let nextX = startGeo.x + dxPct;
       let nextY = startGeo.y + dyPct;
@@ -179,18 +210,44 @@ export function EditorCanvas({
       if (snapCenterX) nextX = 50 - renderedWidthPct / 2;
       if (Math.abs(nextX - 7) < 1.2) nextX = 7;
 
-      setSnapGuides({ x: snapCenterX, y: snapCenterY });
-      onUpdateLayer(updateLayerPositionForDevice(layer, device, nextX, nextY));
+      if (snapCenterX !== lastGuideX || snapCenterY !== lastGuideY) {
+        lastGuideX = snapCenterX;
+        lastGuideY = snapCenterY;
+        setSnapGuides({ x: snapCenterX, y: snapCenterY });
+      }
+      onUpdateLayer(updateLayerPositionForDevice(layer, device, nextX, nextY), {
+        skipHistory: true,
+      });
     };
 
-    const handleUp = () => {
-      setSnapGuides({ x: false, y: false });
+    const handleMove = (moveEvent: PointerEvent) => {
+      pendingEvent = moveEvent;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flushDrag);
+      }
+    };
+
+    const cleanup = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      pendingEvent = null;
+      if (lastGuideX || lastGuideY) {
+        setSnapGuides({ x: false, y: false });
+      }
       window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      if (activePointerCleanupRef.current === cleanup) {
+        activePointerCleanupRef.current = null;
+      }
     };
 
+    activePointerCleanupRef.current = cleanup;
     window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
   };
 
   const startResize = (e: React.PointerEvent, layer: SlideLayer) => {
@@ -198,13 +255,27 @@ export function EditorCanvas({
     const measureEl = contentBoxRef.current || stageRef.current;
     if (layer.locked || !measureEl) return;
 
+    activePointerCleanupRef.current?.();
+
     const rect = measureEl.getBoundingClientRect();
     const parentLayerEl = (e.currentTarget as HTMLElement).parentElement;
     const startPixelWidth = parentLayerEl ? parentLayerEl.getBoundingClientRect().width : 200;
     const startGeo = resolveLayerForDevice(layer, device);
     const startClientX = e.clientX;
+    let recordedSnapshot = false;
+    let rafId = 0;
+    let pendingEvent: PointerEvent | null = null;
 
-    const handleMove = (moveEvent: PointerEvent) => {
+    const flushResize = () => {
+      rafId = 0;
+      const moveEvent = pendingEvent;
+      if (!moveEvent) return;
+      pendingEvent = null;
+
+      if (!recordedSnapshot) {
+        onRecordHistorySnapshot?.();
+        recordedSnapshot = true;
+      }
       const dxPx = moveEvent.clientX - startClientX;
       const dxPct = rect.width > 0 ? (dxPx / rect.width) * 100 : 0;
 
@@ -214,7 +285,8 @@ export function EditorCanvas({
           updateLayerWidthConfigForDevice(layer, device, {
             widthMode: 'fixed',
             fixedWidthPx: nextPx,
-          })
+          }),
+          { skipHistory: true }
         );
       } else if (startGeo.widthMode === 'range') {
         const nextPct = Math.round((startGeo.width + dxPct) * 10) / 10;
@@ -227,23 +299,44 @@ export function EditorCanvas({
         } else if (targetUnscaledPx < startGeo.minWidthPx) {
           patch.minWidthPx = targetUnscaledPx;
         }
-        onUpdateLayer(updateLayerWidthConfigForDevice(layer, device, patch));
+        onUpdateLayer(updateLayerWidthConfigForDevice(layer, device, patch), {
+          skipHistory: true,
+        });
       } else {
         onUpdateLayer(
           updateLayerWidthConfigForDevice(layer, device, {
             width: startGeo.width + dxPct,
-          })
+          }),
+          { skipHistory: true }
         );
       }
     };
 
-    const handleUp = () => {
-      window.removeEventListener('pointermove', handleMove);
-      window.removeEventListener('pointerup', handleUp);
+    const handleMove = (moveEvent: PointerEvent) => {
+      pendingEvent = moveEvent;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(flushResize);
+      }
     };
 
+    const cleanup = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      pendingEvent = null;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      if (activePointerCleanupRef.current === cleanup) {
+        activePointerCleanupRef.current = null;
+      }
+    };
+
+    activePointerCleanupRef.current = cleanup;
     window.addEventListener('pointermove', handleMove);
-    window.addEventListener('pointerup', handleUp);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
   };
 
   const kbAnim =
@@ -294,7 +387,7 @@ export function EditorCanvas({
           e.stopPropagation();
           onSelectLayer(layer.id);
         }}
-        className={`group absolute select-none ${
+        className={`group absolute select-none touch-none ${
           layer.locked ? 'cursor-not-allowed' : 'cursor-move'
         } ${
           isSelected
@@ -339,7 +432,7 @@ export function EditorCanvas({
                 type="button"
                 aria-label={`Resize ${layer.name} width`}
                 onPointerDown={(e) => startResize(e, layer)}
-                className={`absolute -right-2 top-1/2 h-6 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-sm border bg-white shadow-sm ${handleBorderClass}`}
+                className={`absolute -right-2 top-1/2 h-7 w-3 -translate-y-1/2 cursor-ew-resize touch-none rounded-sm border bg-white shadow-sm before:absolute before:-inset-2.5 before:content-[''] ${handleBorderClass}`}
               />
             )}
           </>
@@ -459,7 +552,7 @@ export function EditorCanvas({
                 ? isFullWidthDesktop
                   ? '100%'
                   : '1160px'
-                : stageWidthStyle,
+                : '100%',
             height: `${stageHeightPx}px`,
           }}
           onClick={(e) => {
@@ -587,4 +680,4 @@ export function EditorCanvas({
       </div>
     </div>
   );
-}
+});

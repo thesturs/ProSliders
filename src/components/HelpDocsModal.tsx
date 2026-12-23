@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { BookOpen, Keyboard, Package, UploadCloud, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, CloudUpload, Gauge, Keyboard, Package, UploadCloud, X } from 'lucide-react';
 import { APP_VERSION, WP_PLUGIN_VERSION, WP_TESTED_UP_TO } from '../types/slider';
 
 interface HelpDocsModalProps {
@@ -7,15 +7,26 @@ interface HelpDocsModalProps {
   onClose: () => void;
 }
 
-type DocSection = 'quickstart' | 'shortcuts' | 'ss3' | 'wordpress';
+type DocSection = 'quickstart' | 'drive' | 'performance' | 'shortcuts' | 'ss3' | 'wordpress';
 
 export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
   const [section, setSection] = useState<DocSection>('quickstart');
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   if (!open) return null;
 
   const nav: Array<{ id: DocSection; label: string; icon: React.ReactNode }> = [
     { id: 'quickstart', label: 'Quick Start', icon: <BookOpen className="h-4 w-4" /> },
+    { id: 'drive', label: 'Drive & Auto-Updates', icon: <CloudUpload className="h-4 w-4" /> },
+    { id: 'performance', label: 'Performance & Speed', icon: <Gauge className="h-4 w-4" /> },
     { id: 'shortcuts', label: 'Builder Shortcuts', icon: <Keyboard className="h-4 w-4" /> },
     { id: 'ss3', label: 'Smart Slider 3 Import', icon: <UploadCloud className="h-4 w-4" /> },
     { id: 'wordpress', label: 'WordPress Install', icon: <Package className="h-4 w-4" /> },
@@ -26,11 +37,14 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="help-docs-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4 backdrop-blur-xs"
     >
-      <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
+      <div className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 sm:py-4">
+          <div className="min-w-0">
             <h2 id="help-docs-title" className="text-base font-bold text-slate-900">
               ProSliders Documentation & Help
             </h2>
@@ -43,7 +57,7 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
             type="button"
             onClick={onClose}
             aria-label="Close documentation"
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-4 w-4" />
           </button>
@@ -134,6 +148,119 @@ export function HelpDocsModal({ open, onClose }: HelpDocsModalProps) {
                     an installable WordPress plugin from <strong>WP Plugin</strong>.
                   </li>
                 </ol>
+              </>
+            )}
+
+            {section === 'drive' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Google Drive Release Publishing &amp; WordPress Auto-Updates (v{APP_VERSION})
+                </h3>
+                <p>
+                  Publish compiled ProSliders plugin ZIPs directly to a folder in your Google Drive
+                  so every installed WordPress site can detect, verify, and apply updates natively
+                  from <strong>Plugins → Installed Plugins</strong>.
+                </p>
+                <ol className="list-decimal space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                  <li>
+                    Open <strong>WP Plugin → Drive &amp; Updates</strong> and sign in with Google.
+                    Your access token stays strictly in browser memory and is never persisted to
+                    browser storage or exported plugin files.
+                  </li>
+                  <li>
+                    Click <strong>Browse Drive Folders</strong> to pick an existing folder via
+                    Google Picker (or create a dedicated release folder). If{' '}
+                    <code className="font-mono text-xs">prosliders-update-manifest.json</code>{' '}
+                    already exists in that folder, Studio auto-fills the Update Manifest URL
+                    immediately; otherwise, click <strong>Initialize Manifest Link Now</strong>{' '}
+                    (with confirmation) to reserve the permanent HTTPS link right away.
+                  </li>
+                  <li>
+                    Under both <strong>WP Plugin → Drive &amp; Updates</strong> and{' '}
+                    <strong>WP Plugin → Package &amp; Code</strong>, the{' '}
+                    <strong>Embedded WordPress Plugin Updater Settings</strong> card displays the
+                    link as <strong>Auto-Managed by Google Drive</strong> with an{' '}
+                    <strong>Enable Self-Hosted Drive Updater</strong> switch and a collapsed{' '}
+                    <strong>Manual Override</strong> toggle. Pasting any standard Google Drive file
+                    share link (<code className="font-mono text-xs">/file/d/.../view</code>,{' '}
+                    <code className="font-mono text-xs">/file/d/.../edit</code>, or{' '}
+                    <code className="font-mono text-xs">/open?id=...</code>) in Studio or WordPress
+                    Admin automatically normalizes it to{' '}
+                    <code className="font-mono text-xs">
+                      https://drive.google.com/uc?export=download&amp;id=...
+                    </code>{' '}
+                    (with strict 10–128 character file ID validation), while compiled ZIP downloads
+                    use <code className="font-mono text-xs">confirm=t</code> direct links for
+                    reliable WordPress upgrades.
+                  </li>
+                  <li>
+                    Enter optional release notes and click <strong>Publish to Drive</strong>. After
+                    you confirm the target folder and files, Studio bakes the permanent manifest URL
+                    into the plugin ZIP, computes a{' '}
+                    <code className="font-mono text-xs">SHA-256</code> digest, uploads{' '}
+                    <code className="font-mono text-xs">prosliders.zip</code> (plus an optional
+                    versioned backup archive), and updates the manifest in place.
+                  </li>
+                  <li>
+                    On WordPress, install or upgrade with the published ZIP (existing installs
+                    automatically adopt the newly bundled Drive URL, or you can click{' '}
+                    <strong>Use Bundled Drive URL</strong> under{' '}
+                    <strong>WP Admin → ProSliders → Updates</strong>). On{' '}
+                    <strong>Plugins → Installed Plugins</strong>, use the{' '}
+                    <strong>Check for updates</strong> link right on the ProSliders row to check
+                    Google Drive immediately with a WordPress status notice, use{' '}
+                    <strong>Open ProSliders</strong> to jump straight to the builder, or click{' '}
+                    <strong>Enable auto-updates</strong> for hands-free background updates. WordPress
+                    checks the Drive feed in admin/cron contexts only and verifies both the HTTPS
+                    Drive host and <code className="font-mono text-xs">SHA-256</code> checksum
+                    before extracting.
+                  </li>
+                </ol>
+              </>
+            )}
+
+            {section === 'performance' && (
+              <>
+                <h3 className="text-base font-bold text-slate-900">
+                  Built-In Performance &amp; Core Web Vitals (v{APP_VERSION})
+                </h3>
+                <p>
+                  Both ProSliders Studio and the generated WordPress plugin are tuned for fast page
+                  loads, zero layout shift, and smooth 60fps interaction across desktop, tablet, and
+                  mobile devices.
+                </p>
+                <ul className="list-disc space-y-2 pl-5 text-xs sm:text-sm text-slate-600">
+                  <li>
+                    <strong>Conditional WordPress Asset Loading:</strong> Frontend CSS and deferred
+                    JavaScript are enqueued only on WordPress pages that contain a{' '}
+                    <code className="font-mono text-xs">[prosliders]</code> shortcode or Gutenberg
+                    block—adding zero overhead to pages without sliders.
+                  </li>
+                  <li>
+                    <strong>Fast LCP &amp; Zero CLS:</strong> Slide 1 reserves its responsive height
+                    immediately via inline CSS variables, preloads its hero image with{' '}
+                    <code className="font-mono text-xs">fetchpriority="high"</code>, and lazily
+                    decodes non-active slides with idle next-slide prefetching.
+                  </li>
+                  <li>
+                    <strong>Off-Screen &amp; Reduced-Motion Pausing:</strong> Sliders scrolled out
+                    of the viewport or placed in background tabs automatically pause autoplay
+                    timers, background videos, Ken Burns motion, and loop animations. Visitors with{' '}
+                    <code className="font-mono text-xs">prefers-reduced-motion</code> enabled get
+                    calm, instant transitions automatically.
+                  </li>
+                  <li>
+                    <strong>Minified Plugin Assets:</strong> Generated WordPress packages
+                    automatically minify frontend, admin builder, and Gutenberg block CSS/JS plus
+                    compact bundled JSON (toggleable in <strong>WP Plugin</strong> if you need
+                    unminified source).
+                  </li>
+                  <li>
+                    <strong>Responsive 60fps Authoring:</strong> Studio workspaces and export tools
+                    load on demand, drag/resize/parallax updates are frame-synced, and local
+                    project saves debounce automatically without losing edits on tab close.
+                  </li>
+                </ul>
               </>
             )}
 

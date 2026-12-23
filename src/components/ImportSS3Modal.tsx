@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -25,6 +25,21 @@ export function ImportSS3Modal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SS3ImportResult | null>(null);
+
+  const handleResetAndClose = useCallback(() => {
+    setError(null);
+    setResult(null);
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleResetAndClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, handleResetAndClose]);
 
   if (!open) return null;
 
@@ -70,23 +85,20 @@ export function ImportSS3Modal({
     URL.revokeObjectURL(url);
   };
 
-  const handleResetAndClose = () => {
-    setError(null);
-    setResult(null);
-    onClose();
-  };
-
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="ss3-import-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleResetAndClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-          <div>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5 sm:py-4">
+          <div className="min-w-0">
             <h2 id="ss3-import-title" className="text-base font-bold text-slate-900">
               Import Smart Slider 3 (.ss3) Archive
             </h2>
@@ -98,14 +110,14 @@ export function ImportSS3Modal({
             type="button"
             onClick={handleResetAndClose}
             aria-label="Close import modal"
-            className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="space-y-4 p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 p-4 sm:p-5">
           {/* Drop Zone */}
           <div
             onDragOver={(e) => {
@@ -208,7 +220,7 @@ export function ImportSS3Modal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-5 py-3">
           <button
             type="button"
             onClick={handleResetAndClose}

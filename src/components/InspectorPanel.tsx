@@ -79,7 +79,7 @@ const STUDIO_IMAGES = [
   { label: 'Electric GT Coupe', url: IMG_ELECTRIC_GT },
 ];
 
-export function InspectorPanel({
+export const InspectorPanel = React.memo(function InspectorPanel({
   project,
   slide,
   staticOverlay,
@@ -2291,4 +2291,4 @@ export function InspectorPanel({
       </div>
     </aside>
   );
-}
+});

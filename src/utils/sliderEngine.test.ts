@@ -18,6 +18,7 @@ import {
   resetLayerDeviceOverrides,
   resolveLayerForDevice,
   resolveSliderLayout,
+  sanitizeSafeUrl,
   updateLayerPositionForDevice,
   updateLayerWidthConfigForDevice,
 } from './sliderReducer';
@@ -31,6 +32,18 @@ import {
   DEFAULT_WP_PLUGIN_CONFIG,
   generateWordPressPluginFiles,
 } from './wpPluginGenerator';
+import {
+  buildDriveDownloadUrl,
+  buildDriveManifestDownloadUrl,
+  buildDriveManifestPayload,
+  computeSha256Hex,
+  DEFAULT_DRIVE_UPDATER_SETTINGS,
+  isValidDriveManifestUrl,
+  normalizeDriveManifestUrl,
+  resolveEffectiveManifestUrl,
+  validateSemanticVersion,
+} from './googleDrivePublisher';
+import { minifyCss, minifyJs } from './assetMinifier';
 import { createInitialProjects, TEMPLATE_LIBRARY } from '../data/templates';
 import {
   getLayerShadowStyles,
@@ -253,6 +266,45 @@ test('ss3Parser rejects empty or malformed files with actionable errors', async 
   );
 });
 
+test('sanitizeSafeUrl and ss3Parser neutralize unsafe URL schemes and SVG data URIs', async () => {
+  assert.equal(sanitizeSafeUrl('https://example.com/hero.jpg', true), 'https://example.com/hero.jpg');
+  assert.equal(sanitizeSafeUrl('/src/assets/photo.jpg', true), '/src/assets/photo.jpg');
+  assert.equal(sanitizeSafeUrl('#features', false), '#features');
+  assert.equal(sanitizeSafeUrl('mailto:hello@example.com', false), 'mailto:hello@example.com');
+  assert.equal(sanitizeSafeUrl('mailto:hello@example.com', true), '');
+  assert.equal(sanitizeSafeUrl('data:image/png;base64,iVBORw0KGgo=', true), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(sanitizeSafeUrl('data:image/svg+xml;base64,PHN2Zz4=', true), '');
+  assert.equal(sanitizeSafeUrl('javascript:alert(1)', false), '');
+  assert.equal(sanitizeSafeUrl('vbscript:msgbox(1)', false), '');
+  assert.equal(sanitizeSafeUrl('//evil.example/payload.js', false), '');
+  assert.equal(sanitizeSafeUrl('https://example.com/x" onclick="y', false), '');
+
+  const maliciousJson = JSON.stringify({
+    slider: { title: 'Sanitized Import', type: 'simple', params: { width: 1200, height: 500 } },
+    slides: [
+      {
+        title: 'Slide 1',
+        params: { backgroundImage: 'javascript:alert(1)' },
+        layers: [
+          {
+            name: 'Unsafe CTA',
+            item: { type: 'button', values: { label: 'Click', href: 'javascript:alert(2)' } },
+          },
+          {
+            name: 'Unsafe Video',
+            item: { type: 'video', values: { title: 'Clip', videoUrl: 'data:text/html,<script>1</script>' } },
+          },
+        ],
+      },
+    ],
+  });
+  const imported = await parseSS3Buffer(new TextEncoder().encode(maliciousJson), 'unsafe.json');
+  assert.equal(imported.project.slides[0].background.imageUrl, undefined);
+  assert.equal(imported.project.slides[0].layers[0].subValue, '#');
+  assert.equal(imported.project.slides[0].layers[1].subValue, '');
+  assert.ok(imported.warnings.length >= 1);
+});
+
 test('SlideVisualEffects computes scrims, vignettes, gradients, overlay backdrop, shadow/glow, and slide transitions', () => {
   const baseBg = {
     type: 'image' as const,
@@ -326,14 +378,19 @@ test('SlideVisualEffects computes scrims, vignettes, gradients, overlay backdrop
   assert.match(getSlideTransitionAnimation('parallax-slide', 'incoming', 'prev', 1000), /ps-trans-parallax-in-prev 1000ms/);
 });
 
-test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, overlays, shadow/glow, full animations, and zero-jump workspace', async () => {
+test('wpPluginGenerator creates valid WordPress 6.7+ v1.9.2 plugin with Drive auto-updater, PHP syntax safety, performance optimizations, and full animations', async () => {
   const projects = createInitialProjects();
-  const files = generateWordPressPluginFiles(projects, DEFAULT_WP_PLUGIN_CONFIG);
+  const sampleManifestUrl = buildDriveManifestDownloadUrl('1AbCdEfGhIjKlMnOpQrStUvWxYz');
+  const files = generateWordPressPluginFiles(projects, {
+    ...DEFAULT_WP_PLUGIN_CONFIG,
+    updateManifestUrl: sampleManifestUrl,
+  });
   const paths = files.map((f) => f.path);
 
   assert.ok(paths.includes('prosliders/prosliders.php'));
   assert.ok(paths.includes('prosliders/includes/class-ss3-importer.php'));
   assert.ok(paths.includes('prosliders/includes/class-dynamic-generator.php'));
+  assert.ok(paths.includes('prosliders/includes/class-plugin-updater.php'));
   assert.ok(paths.includes('prosliders/assets/js/prosliders-block.js'));
   assert.ok(paths.includes('prosliders/assets/css/prosliders-block-editor.css'));
   assert.ok(paths.includes('prosliders/assets/js/prosliders-frontend.js'));
@@ -344,8 +401,17 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
 
   const mainPhp = files.find((f) => f.path.endsWith('prosliders.php'))!;
   assert.match(mainPhp.content, /Plugin Name:\s+ProSliders/);
-  assert.match(mainPhp.content, /Version:\s+1\.8\.1/);
+  assert.match(mainPhp.content, /Update URI:\s+https:\/\/drive\.google\.com\/prosliders/);
+  assert.match(mainPhp.content, /Version:\s+1\.9\.4/);
   assert.match(mainPhp.content, /Tested up to:\s+6\.7/);
+  assert.match(mainPhp.content, /PROSLIDERS_DEFAULT_UPDATE_URL',\s*'https:\/\/drive\.google\.com\/uc\?export=download&id=1AbCdEfGhIjKlMnOpQrStUvWxYz/);
+  assert.match(mainPhp.content, /private function ensure_updater_loaded/);
+  assert.match(mainPhp.content, /if\s*\(\s*!\s*\$this->ensure_updater_loaded\(\)\s*\)/);
+  assert.match(mainPhp.content, /function add_admin_action_link/);
+  assert.match(mainPhp.content, /Open ProSliders/);
+  assert.match(mainPhp.content, /is_admin\(\) \|\| wp_doing_cron\(\)/);
+  assert.match(mainPhp.content, /\/updater\/check/);
+  assert.match(mainPhp.content, /current_user_can\(\s*'update_plugins'\s*\)/);
   assert.match(mainPhp.content, /define\(\s*'PROSLIDERS_BUILD_ID',\s*'[a-f0-9]{8}'\s*\)/);
   assert.match(mainPhp.content, /PROSLIDERS_DB_VERSION_KEY/);
   assert.match(mainPhp.content, /PROSLIDERS_BUNDLE_HASH_KEY/);
@@ -405,6 +471,19 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
   assert.match(mainPhp.content, /'transitionDurationMs'/);
   assert.match(mainPhp.content, /'backdropOpacity'/);
   assert.match(mainPhp.content, /'backdropBlurPx'/);
+  // v1.8.2 PHP hardening: strict CSS color/gradient/divider/controls/dynamicSource sanitizers
+  assert.match(mainPhp.content, /function sanitize_safe_css_color/);
+  assert.match(mainPhp.content, /function sanitize_safe_gradient/);
+  assert.match(mainPhp.content, /\$allowed_dividers/);
+  assert.match(mainPhp.content, /'keyboardNavigation'/);
+  assert.match(mainPhp.content, /\$allowed_sources/);
+  // v1.8.3 WordPress performance: conditional head enqueueing, LCP preload hint, zero-CLS inline height reserve
+  assert.match(mainPhp.content, /has_block\(\s*'prosliders\/slider'/);
+  assert.match(mainPhp.content, /has_shortcode\(\s*\$content,\s*'prosliders'/);
+  assert.match(mainPhp.content, /output_lcp_preload_hint/);
+  assert.match(mainPhp.content, /rel="preload" as="image"/);
+  assert.match(mainPhp.content, /fetchpriority="high"/);
+  assert.match(mainPhp.content, /--ss-height-desktop:%dpx;--ss-height-tablet:%dpx;--ss-height-mobile:%dpx;/);
 
   // Modifying a slider changes the embedded PROSLIDERS_BUILD_ID so re-exports trigger auto-merge
   const modifiedProjects = structuredClone(projects);
@@ -482,13 +561,21 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
   assert.match(adminCss.content, /psAdminTransSlideInNext/);
   assert.match(adminCss.content, /psAdminKbIn/);
   assert.match(adminCss.content, /prefers-reduced-motion/);
-  assert.match(adminCss.content, /256px minmax\(0, 1fr\) 310px/);
+  assert.match(adminCss.content, /256px minmax\(0,\s*1fr\) 310px/);
 
   const frontendJs = files.find((f) => f.path.endsWith('prosliders-frontend.js'))!;
   assert.match(frontendJs.content, /renderStaticOverlay/);
   assert.match(frontendJs.content, /ss-static-overlay/);
   assert.match(frontendJs.content, /ss-content-box/);
   assert.match(frontendJs.content, /--ss-content-max-width/);
+  assert.match(frontendJs.content, /--ps-vw/);
+  assert.match(frontendJs.content, /visibilitychange/);
+  assert.match(frontendJs.content, /IntersectionObserver/);
+  assert.match(frontendJs.content, /ps-offscreen/);
+  assert.match(frontendJs.content, /prefetchNextSlideImage/);
+  assert.match(frontendJs.content, /fetchpriority/);
+  assert.match(frontendJs.content, /touchStartY/);
+  assert.match(frontendJs.content, /keyboardNavigation/);
   assert.match(frontendJs.content, /document\.readyState === 'loading'/);
   assert.match(frontendJs.content, /data-ps-initialized/);
   assert.match(frontendJs.content, /data-layout-mode/);
@@ -501,11 +588,17 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
   assert.doesNotMatch(frontendJs.content, /\.innerHTML\s*=/);
 
   const frontendCss = files.find((f) => f.path.endsWith('prosliders-frontend.css'))!;
-  assert.match(frontendCss.content, /\.ss-static-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
-  assert.match(frontendCss.content, /\.ss-static-overlay\s+\.ss-layer\s*\{[\s\S]*pointer-events:\s*auto;/);
+  assert.match(frontendCss.content, /\.ss-static-overlay\s*\{[\s\S]*pointer-events:\s*none/);
+  assert.match(frontendCss.content, /\.ss-static-overlay\s+\.ss-layer\s*\{[\s\S]*pointer-events:\s*auto/);
   assert.match(frontendCss.content, /\.prosliders-root\.alignwide/);
   assert.match(frontendCss.content, /\.prosliders-root\.ss-layout-fullwidth/);
-  assert.match(frontendCss.content, /margin-left:\s*-50vw;/);
+  assert.match(frontendCss.content, /margin-left:\s*-50vw/);
+  assert.match(frontendCss.content, /var\(--ps-vw,\s*100vw\)/);
+  assert.match(frontendCss.content, /contain:\s*layout style paint/);
+  assert.match(frontendCss.content, /\.prosliders-root\.ps-offscreen/);
+  assert.match(frontendCss.content, /animation-play-state:\s*paused/);
+  assert.match(frontendCss.content, /touch-action:\s*pan-y/);
+  assert.match(frontendCss.content, /orientation:\s*landscape/);
   assert.match(frontendCss.content, /\.ss-content-box/);
   assert.match(frontendCss.content, /\.prosliders-root \.ss-layer/);
   assert.match(frontendCss.content, /min-height:\s*40px/);
@@ -521,13 +614,56 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
   assert.match(ss3Php.content, /staticOverlay/);
   assert.match(ss3Php.content, /import_from_upload/);
   assert.match(ss3Php.content, /ss3_unsafe_archive/);
+  assert.match(ss3Php.content, /ss3_zip_too_many_files/);
+  assert.match(ss3Php.content, /ss3_zip_too_large/);
 
-  // Toggling includeAdminEditor off cleanly omits admin editor assets
+  const dynPhp = files.find((f) => f.path.endsWith('class-dynamic-generator.php'))!;
+  assert.match(dynPhp.content, /unset\(\s*\$layer\s*\)/);
+  assert.match(dynPhp.content, /'title_asc'/);
+
+  const updaterPhp = files.find((f) => f.path.endsWith('class-plugin-updater.php'))!;
+  assert.match(updaterPhp.content, /pre_set_site_transient_update_plugins/);
+  assert.match(updaterPhp.content, /\$transient->no_update\[/);
+  assert.match(updaterPhp.content, /plugins_api/);
+  assert.match(updaterPhp.content, /upgrader_pre_download/);
+  assert.match(updaterPhp.content, /upgrader_source_selection/);
+  assert.match(updaterPhp.content, /hash_file\(\s*'sha256'/);
+  assert.match(updaterPhp.content, /hash_equals\(/);
+  assert.match(updaterPhp.content, /prosliders_sha256_mismatch/);
+  assert.match(updaterPhp.content, /drive\.usercontent\.google\.com/);
+  assert.match(updaterPhp.content, /normalize_drive_manifest_url/);
+  assert.match(updaterPhp.content, /https:\/\/drive\.google\.com\/uc\?export=download&id=/);
+  assert.match(updaterPhp.content, /\{10,128\}/);
+  assert.match(updaterPhp.content, /invalid_manifest_folder_url/);
+  assert.match(updaterPhp.content, /wp-admin\/includes\/plugin\.php/);
+  assert.match(updaterPhp.content, /plugin_action_links_/);
+  assert.match(updaterPhp.content, /network_admin_plugin_action_links_/);
+  assert.match(updaterPhp.content, /plugin_row_meta/);
+  assert.match(updaterPhp.content, /admin_post_/);
+  assert.match(updaterPhp.content, /handle_manual_check_request/);
+  assert.match(updaterPhp.content, /render_manual_check_notice/);
+  assert.match(updaterPhp.content, /check_admin_referer/);
+  assert.match(updaterPhp.content, /wp_safe_redirect/);
+  assert.match(updaterPhp.content, /Check for updates/);
+  assert.match(updaterPhp.content, /'defaultManifestUrl'/);
+  assert.match(updaterPhp.content, /'lastDefaultUrl'/);
+  assert.match(adminJs.content, /Google Drive Updates & Auto-Updater/);
+  assert.match(adminJs.content, /Check for Updates Now/);
+  assert.match(adminJs.content, /Use Bundled Drive URL/);
+  assert.match(adminJs.content, /normalizeDriveManifestUrl/);
+  assert.match(adminJs.content, /updater\/check/);
+
+  // Toggling includeAdminEditor / includeAutoUpdater off cleanly omits those modules
   const minimalFiles = generateWordPressPluginFiles(projects, {
     ...DEFAULT_WP_PLUGIN_CONFIG,
     includeAdminEditor: false,
     includeGutenbergBlock: false,
+    includeAutoUpdater: false,
   });
+  assert.equal(
+    minimalFiles.some((f) => f.path.endsWith('class-plugin-updater.php')),
+    false
+  );
   assert.equal(
     minimalFiles.some((f) => f.path.endsWith('prosliders-admin-editor.js')),
     false
@@ -537,17 +673,278 @@ test('wpPluginGenerator creates valid WordPress 6.7+ v1.8.1 plugin with scrims, 
     false
   );
 
-  // Verify every generated JS bundle has valid syntax
+  // Verify asset minification measurably shrinks generated CSS, JS, and JSON
+  const unminifiedFiles = generateWordPressPluginFiles(projects, {
+    ...DEFAULT_WP_PLUGIN_CONFIG,
+    minifyAssets: false,
+  });
+  const minifiedTotal = files.reduce((s, f) => s + f.content.length, 0);
+  const unminifiedTotal = unminifiedFiles.reduce((s, f) => s + f.content.length, 0);
+  assert.ok(
+    minifiedTotal < unminifiedTotal,
+    `Expected minified bundle (${minifiedTotal}) to be smaller than unminified (${unminifiedTotal})`
+  );
+
+  // Verify every generated JS bundle (both minified and unminified) has valid syntax
   for (const jsFile of files.filter((f) => f.language === 'javascript')) {
     assert.doesNotThrow(
       () => new Function(jsFile.content),
-      `Generated JS syntax error in ${jsFile.path}`
+      `Minified JS syntax error in ${jsFile.path}`
     );
   }
+  for (const jsFile of unminifiedFiles.filter((f) => f.language === 'javascript')) {
+    assert.doesNotThrow(
+      () => new Function(jsFile.content),
+      `Unminified JS syntax error in ${jsFile.path}`
+    );
+  }
+
+  // Verify every generated PHP file (full and minimal configs) has balanced strings and delimiters
+  const validatePhpSyntax = (phpPath: string, code: string) => {
+    let i = 0;
+    let line = 1;
+    let inPhp = false;
+    let inSingle = false;
+    let inDouble = false;
+    let inLineComment = false;
+    let inBlockComment = false;
+    let parens = 0;
+    let braces = 0;
+    let brackets = 0;
+    while (i < code.length) {
+      const ch = code[i];
+      const next = code[i + 1] || '';
+      if (ch === '\n') {
+        inLineComment = false;
+        line++;
+        i++;
+        continue;
+      }
+      if (!inPhp) {
+        if (code.slice(i, i + 5) === '<?php') {
+          inPhp = true;
+          i += 5;
+          continue;
+        }
+        i++;
+        continue;
+      }
+      if (inLineComment) { i++; continue; }
+      if (inBlockComment) {
+        if (ch === '*' && next === '/') { inBlockComment = false; i += 2; continue; }
+        i++; continue;
+      }
+      if (inSingle) {
+        if (ch === '\\' && (next === "'" || next === '\\')) { i += 2; continue; }
+        if (ch === "'") { inSingle = false; i++; continue; }
+        i++; continue;
+      }
+      if (inDouble) {
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === '"') { inDouble = false; i++; continue; }
+        i++; continue;
+      }
+      if (ch === '/' && next === '/') { inLineComment = true; i += 2; continue; }
+      if (ch === '/' && next === '*') { inBlockComment = true; i += 2; continue; }
+      if (ch === '#') { inLineComment = true; i++; continue; }
+      if (ch === "'") { inSingle = true; i++; continue; }
+      if (ch === '"') { inDouble = true; i++; continue; }
+      if (ch === '(') parens++;
+      else if (ch === ')') {
+        parens--;
+        assert.ok(parens >= 0, `PHP unexpected ')' in ${phpPath} at line ${line}`);
+      } else if (ch === '{') braces++;
+      else if (ch === '}') {
+        braces--;
+        assert.ok(braces >= 0, `PHP unexpected '}' in ${phpPath} at line ${line}`);
+      } else if (ch === '[') brackets++;
+      else if (ch === ']') {
+        brackets--;
+        assert.ok(brackets >= 0, `PHP unexpected ']' in ${phpPath} at line ${line}`);
+      }
+      i++;
+    }
+    assert.equal(inSingle, false, `Unclosed PHP single-quoted string in ${phpPath}`);
+    assert.equal(inDouble, false, `Unclosed PHP double-quoted string in ${phpPath}`);
+    assert.equal(parens, 0, `Unbalanced PHP parentheses (${parens}) in ${phpPath}`);
+    assert.equal(braces, 0, `Unbalanced PHP braces (${braces}) in ${phpPath}`);
+    assert.equal(brackets, 0, `Unbalanced PHP brackets (${brackets}) in ${phpPath}`);
+  };
+
+  for (const phpFile of files.filter((f) => f.language === 'php')) {
+    validatePhpSyntax(phpFile.path, phpFile.content);
+  }
+  for (const phpFile of minimalFiles.filter((f) => f.language === 'php')) {
+    validatePhpSyntax(phpFile.path, phpFile.content);
+  }
+  assert.match(mainPhp.content, /preg_match\(\s*'\/\[\\x00-\\x1F\\x7F\\x60"\\x27<>\(\)\]\//);
 
   const zipBytes = await buildWordPressPluginZipBytes(projects, DEFAULT_WP_PLUGIN_CONFIG);
   // ZIP PK header check
   assert.equal(zipBytes[0], 0x50);
   assert.equal(zipBytes[1], 0x4b);
   assert.ok(zipBytes.byteLength > 5000);
+});
+
+test('assetMinifier preserves strings, regex literals, calc() spacing, and license banners while compressing output', () => {
+  const sampleCss = `/*! ProSliders v1.8.3 */
+/* normal comment to strip */
+.hero {
+  width: calc(100% - 24px);
+  content: "keep /* comment */ & spaces";
+  margin-left: -50vw;
+}
+@media screen and (max-width: 768px) {
+  .hero { padding: 12px 16px; }
+}`;
+  const minCss = minifyCss(sampleCss);
+  assert.match(minCss, /^\/\*! ProSliders v1\.8\.3 \*\//);
+  assert.doesNotMatch(minCss, /normal comment to strip/);
+  assert.match(minCss, /calc\(100% - 24px\)/);
+  assert.match(minCss, /"keep \/\* comment \*\/ & spaces"/);
+  assert.match(minCss, /and \(max-width:768px\)/);
+  assert.ok(minCss.length < sampleCss.length);
+
+  const sampleJs = `/*! Runtime v1.8.3 */
+// comment line
+function testUrl(u) {
+  var rx = /^https?:\\/\\/[^\\s]+$/i;
+  var msg = "http://example.com // keep";
+  /* block comment */
+  return rx.test(u) ? msg : "";
+}`;
+  const minJs = minifyJs(sampleJs);
+  assert.match(minJs, /^\/\*! Runtime v1\.8\.3 \*\//);
+  assert.doesNotMatch(minJs, /comment line/);
+  assert.doesNotMatch(minJs, /block comment/);
+  assert.match(minJs, /"http:\/\/example\.com \/\/ keep"/);
+  assert.doesNotThrow(() => new Function(minJs));
+  assert.ok(minJs.length < sampleJs.length);
+});
+
+test('googleDrivePublisher builds verified Drive URLs, SHA-256 digests, and manifest JSON safely', async () => {
+  const bytes = new TextEncoder().encode('ProSliders v1.9.0 release archive');
+  const digest = await computeSha256Hex(bytes);
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  assert.equal(digest, await computeSha256Hex(bytes));
+
+  const manifestUrl = buildDriveManifestDownloadUrl('1AbCdEfGhIjKlMnOpQrSt');
+  assert.equal(
+    manifestUrl,
+    'https://drive.google.com/uc?export=download&id=1AbCdEfGhIjKlMnOpQrSt'
+  );
+  const zipDownloadUrl = buildDriveDownloadUrl('1AbCdEfGhIjKlMnOpQrSt');
+  assert.equal(
+    zipDownloadUrl,
+    'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrSt&export=download&confirm=t'
+  );
+  assert.equal(isValidDriveManifestUrl(manifestUrl), true);
+  assert.equal(isValidDriveManifestUrl(zipDownloadUrl), true);
+  assert.equal(isValidDriveManifestUrl('http://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQrSt'), false);
+  assert.equal(isValidDriveManifestUrl('https://evil.example.com/manifest.json'), false);
+
+  // Automatic Google Drive share-link normalization to canonical uc?export=download&id=<ID>
+  const fromShare = normalizeDriveManifestUrl(
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view?usp=sharing'
+  );
+  assert.equal(fromShare.ok, true);
+  if (fromShare.ok) {
+    assert.equal(fromShare.normalizedUrl, manifestUrl);
+    assert.equal(fromShare.fileId, '1AbCdEfGhIjKlMnOpQrSt');
+    assert.equal(fromShare.wasConverted, true);
+  }
+
+  const fromEdit = normalizeDriveManifestUrl(
+    'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrSt/edit'
+  );
+  assert.equal(fromEdit.ok, true);
+  if (fromEdit.ok) {
+    assert.equal(fromEdit.normalizedUrl, manifestUrl);
+    assert.equal(fromEdit.wasConverted, true);
+  }
+
+  const fromOpen = normalizeDriveManifestUrl(
+    'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrSt'
+  );
+  assert.equal(fromOpen.ok, true);
+  if (fromOpen.ok) {
+    assert.equal(fromOpen.normalizedUrl, manifestUrl);
+    assert.equal(fromOpen.wasConverted, true);
+  }
+
+  const fromUsercontent = normalizeDriveManifestUrl(zipDownloadUrl);
+  assert.equal(fromUsercontent.ok, true);
+  if (fromUsercontent.ok) {
+    assert.equal(fromUsercontent.normalizedUrl, manifestUrl);
+    assert.equal(fromUsercontent.wasConverted, true);
+  }
+
+  const fromCanonical = normalizeDriveManifestUrl(manifestUrl);
+  assert.equal(fromCanonical.ok, true);
+  if (fromCanonical.ok) {
+    assert.equal(fromCanonical.normalizedUrl, manifestUrl);
+    assert.equal(fromCanonical.wasConverted, false);
+  }
+
+  // Strict 10-128 character file ID bounds
+  const shortIdReject = normalizeDriveManifestUrl('https://drive.google.com/file/d/short1234/view');
+  assert.equal(shortIdReject.ok, false);
+  const longIdReject = normalizeDriveManifestUrl(
+    `https://drive.google.com/file/d/${'a'.repeat(129)}/view`
+  );
+  assert.equal(longIdReject.ok, false);
+
+  const folderReject = normalizeDriveManifestUrl(
+    'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrSt'
+  );
+  assert.equal(folderReject.ok, false);
+  if (!folderReject.ok) {
+    assert.equal(folderReject.reason, 'folder-url');
+    assert.match(folderReject.message, /folder link/i);
+  }
+
+  const untrustedReject = normalizeDriveManifestUrl('https://evil.example.com/file/d/1AbCdEfGhIjKlMnOpQrSt/view');
+  assert.equal(untrustedReject.ok, false);
+  if (!untrustedReject.ok) {
+    assert.equal(untrustedReject.reason, 'untrusted-host');
+  }
+
+  // Auto-Managed vs Manual Override resolver
+  const autoSettings = {
+    ...DEFAULT_DRIVE_UPDATER_SETTINGS,
+    manifestUrl,
+    manualOverrideEnabled: false,
+    manualManifestUrl: buildDriveManifestDownloadUrl('9ZyXwVuTsRqPoNmLkJiHg'),
+  };
+  assert.equal(resolveEffectiveManifestUrl(autoSettings), manifestUrl);
+  assert.equal(
+    resolveEffectiveManifestUrl({ ...autoSettings, manualOverrideEnabled: true }),
+    buildDriveManifestDownloadUrl('9ZyXwVuTsRqPoNmLkJiHg')
+  );
+
+  assert.equal(validateSemanticVersion('1.9.2'), true);
+  assert.equal(validateSemanticVersion('2.0.1-beta.1'), true);
+  assert.equal(validateSemanticVersion('v1.9'), false);
+
+  const manifest = buildDriveManifestPayload({
+    slug: 'prosliders',
+    name: 'ProSliders',
+    version: '1.9.2',
+    buildId: 'a1b2c3d4',
+    downloadUrl: zipDownloadUrl,
+    sha256: digest,
+    testedUpTo: '6.7',
+    requiresPhp: '8.0',
+    bundledSlidersCount: 3,
+    releaseNotes: 'Standardized Drive manifest URLs and unified Auto-Managed updater settings.',
+  });
+  assert.equal(manifest.slug, 'prosliders');
+  assert.equal(manifest.version, '1.9.2');
+  assert.equal(manifest.download_url, zipDownloadUrl);
+  assert.equal(manifest.sha256, digest);
+  assert.equal(manifest.bundled_sliders_count, 3);
+  assert.equal(
+    manifest.changelog,
+    'Standardized Drive manifest URLs and unified Auto-Managed updater settings.'
+  );
 });

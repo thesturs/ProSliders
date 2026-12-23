@@ -11,7 +11,14 @@ import type {
   StaticOverlayConfig,
 } from '../types/slider';
 import { APP_VERSION } from '../types/slider';
-import { clamp, createBlankSlide, createDefaultLayer, createId, slugify } from './sliderReducer';
+import {
+  clamp,
+  createBlankSlide,
+  createDefaultLayer,
+  createId,
+  sanitizeSafeUrl,
+  slugify,
+} from './sliderReducer';
 
 interface RawSS3Layer {
   id?: string;
@@ -194,14 +201,21 @@ function flattenSS3Layers(
 
       let subValue = base.subValue;
       if (mappedType === 'button') {
-        subValue = asString(values.href || values.link || '#');
+        const rawHref = asString(values.href || values.link || '#');
+        const safeHref = sanitizeSafeUrl(rawHref, false);
+        subValue = safeHref || '#';
+        if (rawHref && !safeHref) {
+          warnings.push(`Button layer "${node.name || base.name}" used an unsupported link scheme and was reset to "#".`);
+        }
       } else if (mappedType === 'image') {
         const rawSrc = asString(values.image || values.src || '');
         const resolved = resolveMediaUrl(rawSrc, mediaMap);
         if (resolved) subValue = resolved;
         else if (rawSrc) warnings.push(`Image layer "${node.name || base.name}" referenced external asset "${rawSrc}".`);
       } else if (mappedType === 'video') {
-        subValue = asString(values.videoUrl || values.youtube || values.vimeo || base.subValue || '');
+        const rawVid = asString(values.videoUrl || values.youtube || values.vimeo || base.subValue || '');
+        const safeVid = sanitizeSafeUrl(rawVid, false);
+        subValue = safeVid;
       }
 
       const anim = mapSS3Animation(node.animations?.in?.[0]);
@@ -248,10 +262,49 @@ function resolveMediaUrl(raw: string, mediaMap: Map<string, string>): string | u
   if (mediaMap.has(cleaned)) return mediaMap.get(cleaned);
   const basename = cleaned.split('/').pop() || cleaned;
   if (mediaMap.has(basename)) return mediaMap.get(basename);
-  if (raw.startsWith('/src/assets/') || raw.startsWith('data:image/')) {
-    return raw;
+  const safe = sanitizeSafeUrl(raw, true);
+  if (safe && (safe.startsWith('/src/assets/') || safe.startsWith('data:image/') || /^https?:\/\//i.test(safe))) {
+    return safe;
   }
   return undefined;
+}
+
+function sanitizeImportedLayer(layer: SlideLayer): SlideLayer {
+  if (layer.type === 'button') {
+    return { ...layer, subValue: sanitizeSafeUrl(layer.subValue, false) || '#' };
+  }
+  if (layer.type === 'image') {
+    return { ...layer, subValue: sanitizeSafeUrl(layer.subValue, true) };
+  }
+  if (layer.type === 'video') {
+    return { ...layer, subValue: sanitizeSafeUrl(layer.subValue, false) };
+  }
+  return layer;
+}
+
+function sanitizeImportedProject(project: SliderProject): SliderProject {
+  return {
+    ...project,
+    slides: (project.slides || []).map((slide) => ({
+      ...slide,
+      background: {
+        ...slide.background,
+        imageUrl: slide.background.imageUrl
+          ? sanitizeSafeUrl(slide.background.imageUrl, true) || undefined
+          : undefined,
+        videoUrl: slide.background.videoUrl
+          ? sanitizeSafeUrl(slide.background.videoUrl, false) || undefined
+          : undefined,
+      },
+      layers: (slide.layers || []).map(sanitizeImportedLayer),
+    })),
+    staticOverlay: project.staticOverlay
+      ? {
+          ...project.staticOverlay,
+          layers: (project.staticOverlay.layers || []).map(sanitizeImportedLayer),
+        }
+      : undefined,
+  };
 }
 
 function parseRawSS3Payload(
@@ -266,7 +319,7 @@ function parseRawSS3Payload(
     (payload.format === 'prosliders' || payload.format === 'slidestudio-pro') &&
     payload.project
   ) {
-    const cloned = structuredClone(payload.project);
+    const cloned = sanitizeImportedProject(structuredClone(payload.project));
     cloned.id = createId('slider');
     cloned.updatedAt = new Date().toISOString();
     cloned.sourceFormat = 'ss3-import';
@@ -444,7 +497,6 @@ function getMimeFromFilename(filename: string): string {
   const lower = filename.toLowerCase();
   if (lower.endsWith('.png')) return 'image/png';
   if (lower.endsWith('.webp')) return 'image/webp';
-  if (lower.endsWith('.svg')) return 'image/svg+xml';
   if (lower.endsWith('.gif')) return 'image/gif';
   return 'image/jpeg';
 }
@@ -480,7 +532,7 @@ export async function parseSS3Buffer(
     }
 
     const mediaMap = new Map<string, string>();
-    const imageExtensions = /\.(jpg|jpeg|png|webp|gif|svg)$/i;
+    const imageExtensions = /\.(jpg|jpeg|png|webp|gif)$/i;
 
     for (const [entryPath, zipEntry] of Object.entries(zip.files)) {
       if (zipEntry.dir) continue;

@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  CloudUpload,
   Code2,
   Copy,
   Download,
@@ -14,6 +15,16 @@ import {
   generateWordPressPluginFiles,
   type WordPressPluginConfig,
 } from '../utils/wpPluginGenerator';
+import { formatByteSize } from '../utils/assetMinifier';
+import {
+  loadDriveUpdaterSettings,
+  resolveEffectiveManifestUrl,
+  sanitizePluginSlug,
+  saveDriveUpdaterSettings,
+  type DriveUpdaterSettings,
+} from '../utils/googleDrivePublisher';
+import { DriveReleasesPanel } from './DriveReleasesPanel';
+import { EmbeddedUpdaterCard } from './EmbeddedUpdaterCard';
 
 interface WordPressPluginViewProps {
   projects: SliderProject[];
@@ -26,17 +37,58 @@ export function WordPressPluginView({
   onExportSS3,
   onNotify,
 }: WordPressPluginViewProps) {
-  const [config, setConfig] = useState<WordPressPluginConfig>(DEFAULT_WP_PLUGIN_CONFIG);
+  const [driveSettings, setDriveSettings] = useState<DriveUpdaterSettings>(() =>
+    loadDriveUpdaterSettings()
+  );
+  const [config, setConfig] = useState<WordPressPluginConfig>(() => {
+    const saved = loadDriveUpdaterSettings();
+    return {
+      ...DEFAULT_WP_PLUGIN_CONFIG,
+      includeAutoUpdater: saved.enabled,
+      updateManifestUrl: resolveEffectiveManifestUrl(saved),
+    };
+  });
+  const [activeTab, setActiveTab] = useState<'package' | 'drive'>('package');
   const [selectedFilePath, setSelectedFilePath] = useState<string>(
     `${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}/${DEFAULT_WP_PLUGIN_CONFIG.pluginSlug}.php`
   );
   const [buildingZip, setBuildingZip] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState<string | null>(null);
 
+  useEffect(() => {
+    saveDriveUpdaterSettings(driveSettings);
+  }, [driveSettings]);
+
+  const effectiveManifestUrl = useMemo(
+    () => resolveEffectiveManifestUrl(driveSettings),
+    [driveSettings]
+  );
+
+  useEffect(() => {
+    setConfig((prev) =>
+      prev.updateManifestUrl === effectiveManifestUrl
+        ? prev
+        : { ...prev, updateManifestUrl: effectiveManifestUrl }
+    );
+  }, [effectiveManifestUrl]);
+
   const generatedFiles = useMemo(
     () => generateWordPressPluginFiles(projects, config),
     [projects, config]
   );
+
+  const packageSizeStats = useMemo(() => {
+    const packedBytes = generatedFiles.reduce((sum, f) => sum + f.content.length, 0);
+    const rawBytes = generatedFiles.reduce(
+      (sum, f) => sum + (f.rawSizeBytes ?? f.content.length),
+      0
+    );
+    return {
+      packedBytes,
+      rawBytes,
+      savedBytes: Math.max(0, rawBytes - packedBytes),
+    };
+  }, [generatedFiles]);
 
   const activeFile =
     generatedFiles.find((f) => f.path === selectedFilePath) || generatedFiles[0];
@@ -81,7 +133,7 @@ export function WordPressPluginView({
   return (
     <main className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:py-10">
       {/* Header */}
-      <section className="flex flex-col gap-5 border-b border-slate-200 pb-8 lg:flex-row lg:items-end lg:justify-between">
+      <section className="flex flex-col gap-5 border-b border-slate-200 pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
             WordPress Plugin Packager
@@ -89,9 +141,9 @@ export function WordPressPluginView({
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
             Package all {projects.length} studio slider{projects.length === 1 ? '' : 's'} into an
             installable WordPress {config.testedUpTo}+ plugin archive (v{config.version}) with a
-            Studio-matched WP Admin visual editor, full scrim/vignette and media opacity controls,
-            layer opacity and shadow/glow effects, animated slide transitions and Ken Burns motion,
-            responsive font and width scaling, an interactive Gutenberg block, and{' '}
+            Studio-matched WP Admin visual editor, Google Drive release publishing and SHA-256
+            auto-updates, full scrim/vignette and media opacity controls, animated slide
+            transitions, responsive scaling, an interactive Gutenberg block, and{' '}
             <code className="font-mono text-xs">.ss3</code> import.
           </p>
         </div>
@@ -111,6 +163,19 @@ export function WordPressPluginView({
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setActiveTab('drive')}
+            className={`inline-flex min-h-[44px] items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition-colors whitespace-nowrap ${
+              activeTab === 'drive'
+                ? 'border-blue-600 bg-blue-50 text-blue-700'
+                : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+            }`}
+          >
+            <CloudUpload className="h-4 w-4 text-blue-600" />
+            <span>Drive &amp; Updates</span>
+          </button>
+
           {primarySlider && (
             <button
               type="button"
@@ -124,12 +189,58 @@ export function WordPressPluginView({
         </div>
       </section>
 
-      {/* Configuration & Embed Snippets Grid */}
+      {/* Sub-Navigation Tabs */}
+      <div
+        role="tablist"
+        aria-label="WordPress plugin packager views"
+        className="mt-5 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'package'}
+          onClick={() => setActiveTab('package')}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+            activeTab === 'package'
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <Code2 className="h-3.5 w-3.5" />
+          <span>Package &amp; Code</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'drive'}
+          onClick={() => setActiveTab('drive')}
+          className={`inline-flex min-h-[38px] items-center gap-2 rounded-md px-4 py-1.5 text-xs font-semibold transition-colors ${
+            activeTab === 'drive'
+              ? 'bg-slate-900 text-white'
+              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          }`}
+        >
+          <CloudUpload className="h-3.5 w-3.5" />
+          <span>Drive &amp; Updates</span>
+        </button>
+      </div>
+
+      {activeTab === 'drive' ? (
+        <DriveReleasesPanel
+          projects={projects}
+          config={config}
+          driveSettings={driveSettings}
+          onChangeConfig={setConfig}
+          onChangeDriveSettings={setDriveSettings}
+          onNotify={onNotify}
+        />
+      ) : (
+      /* Configuration & Embed Snippets Grid */
       <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left Column: Plugin Configuration */}
         <section
           aria-label="Plugin manifest configuration"
-          className="space-y-6 lg:col-span-4"
+          className="min-w-0 space-y-6 lg:col-span-4"
         >
           <div className="rounded-xl border border-slate-200 bg-white p-5 space-y-4">
             <h2 className="text-sm font-bold text-slate-900">Plugin Metadata</h2>
@@ -209,7 +320,9 @@ export function WordPressPluginView({
                   ['includeGutenbergBlock', 'Gutenberg Block with Live Preview (prosliders/slider)'],
                   ['includeSS3Importer', 'Native PHP Smart Slider 3 (.ss3) Importer'],
                   ['includeDynamicGenerator', 'WP_Query & WooCommerce Dynamic Slides'],
-                  ['lazyLoadImages', 'Native Image Lazy-Loading'],
+                  ['includeAutoUpdater', 'Google Drive Auto-Updater (SHA-256 Verified)'],
+                  ['lazyLoadImages', 'Native Image Lazy-Loading (LCP-First Slide 1)'],
+                  ['minifyAssets', 'Minify CSS, JS & Bundled JSON Assets'],
                 ] as const
               ).map(([key, label]) => (
                 <label
@@ -220,12 +333,31 @@ export function WordPressPluginView({
                   <input
                     type="checkbox"
                     checked={config[key]}
-                    onChange={(e) => setConfig({ ...config, [key]: e.target.checked })}
+                    onChange={(e) => {
+                      const nextChecked = e.target.checked;
+                      setConfig({ ...config, [key]: nextChecked });
+                      if (key === 'includeAutoUpdater') {
+                        setDriveSettings((prev) =>
+                          prev.enabled === nextChecked ? prev : { ...prev, enabled: nextChecked }
+                        );
+                      }
+                    }}
                     className="h-4 w-4 rounded border-slate-300 text-blue-600"
                   />
                 </label>
               ))}
             </div>
+
+            {config.includeAutoUpdater && (
+              <EmbeddedUpdaterCard
+                compact
+                updaterEnabled={config.includeAutoUpdater}
+                driveSettings={driveSettings}
+                slug={sanitizePluginSlug(config.pluginSlug)}
+                onChangeDriveSettings={setDriveSettings}
+                onOpenDriveTab={() => setActiveTab('drive')}
+              />
+            )}
           </div>
 
           {/* Installing & Upgrading in WordPress */}
@@ -277,7 +409,7 @@ export function WordPressPluginView({
                   <button
                     type="button"
                     onClick={() => copyText(item.key, item.code)}
-                    className="inline-flex items-center gap-1 font-medium text-blue-600 hover:text-blue-700"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-1 font-medium text-blue-600 hover:bg-blue-50 hover:text-blue-700"
                   >
                     {copiedSnippet === item.key ? (
                       <>
@@ -303,7 +435,7 @@ export function WordPressPluginView({
         {/* Right Column: Live Plugin Source Package Inspector */}
         <section
           aria-label="Generated WordPress plugin files"
-          className="flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-8"
+          className="min-w-0 flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-8"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
@@ -311,7 +443,10 @@ export function WordPressPluginView({
               <span>Generated Plugin Archive Contents</span>
               <span className="text-slate-400">·</span>
               <span className="tabular-nums font-normal text-slate-500">
-                {generatedFiles.length} files
+                {generatedFiles.length} files · {formatByteSize(packageSizeStats.packedBytes)}
+                {packageSizeStats.savedBytes > 0
+                  ? ` (${formatByteSize(packageSizeStats.savedBytes)} saved)`
+                  : ''}
               </span>
             </div>
             {activeFile && (
@@ -374,6 +509,7 @@ export function WordPressPluginView({
           </div>
         </section>
       </div>
+      )}
     </main>
   );
 }

@@ -16,7 +16,7 @@ interface TimelinePanelProps {
   onUpdateLayer: (updated: SlideLayer) => void;
 }
 
-export function TimelinePanel({
+export const TimelinePanel = React.memo(function TimelinePanel({
   layers,
   targetLabel,
   isStaticOverlay = false,
@@ -91,19 +91,23 @@ export function TimelinePanel({
         <div className="max-h-44 overflow-y-auto px-4 py-2.5">
           {/* Millisecond Ruler */}
           <div className="mb-2 flex items-center text-[11px] font-mono tabular-nums text-slate-400">
-            <div className="w-40 shrink-0 pr-3">Layer Track</div>
+            <div className="w-24 sm:w-40 shrink-0 pr-2 sm:pr-3">Layer Track</div>
             <div className="relative flex-1 h-4 border-b border-slate-200">
-              {ticks.map((tick) => {
+              {ticks.map((tick, idx) => {
                 const posClass =
                   tick === 0
                     ? 'translate-x-0'
                     : tick === totalMs
                     ? '-translate-x-full'
                     : '-translate-x-1/2';
+                const hideOnSmallPhone =
+                  ticks.length > 3 && idx % 2 === 1 && tick !== totalMs
+                    ? 'hidden sm:inline'
+                    : '';
                 return (
                   <span
                     key={tick}
-                    className={`absolute top-0 ${posClass}`}
+                    className={`absolute top-0 ${posClass} ${hideOnSmallPhone}`}
                     style={{ left: `${(tick / totalMs) * 100}%` }}
                   >
                     {tick}ms
@@ -138,7 +142,7 @@ export function TimelinePanel({
                   <button
                     type="button"
                     onClick={() => onSelectLayer(layer.id)}
-                    className={`w-40 shrink-0 truncate pr-3 text-left font-medium ${
+                    className={`w-24 sm:w-40 shrink-0 truncate pr-2 sm:pr-3 text-left font-medium ${
                       selected
                         ? isStaticOverlay
                           ? 'text-indigo-700'
@@ -217,4 +221,4 @@ export function TimelinePanel({
       )}
     </section>
   );
-}
+});

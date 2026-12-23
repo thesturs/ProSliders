@@ -29,6 +29,33 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function sanitizeSafeUrl(
+  raw: string | undefined | null,
+  allowImageData = false
+): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Reject control chars, whitespace injection, and CSS-breaking characters
+  if (/[\u0000-\u001F\u007F"'<>()`]/.test(trimmed)) return '';
+  // Allow safe relative paths (block protocol-relative //evil.com)
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  // Allow same-page anchors and dynamic template placeholders
+  if (trimmed.startsWith('#') || trimmed.startsWith('{{')) return trimmed;
+  // Allow safe raster image data URIs when explicitly requested (exclude SVG)
+  if (allowImageData && /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  const colonIdx = trimmed.indexOf(':');
+  if (colonIdx !== -1) {
+    const scheme = trimmed.slice(0, colonIdx).toLowerCase();
+    if (scheme === 'http' || scheme === 'https') return trimmed;
+    if (!allowImageData && (scheme === 'mailto' || scheme === 'tel')) return trimmed;
+    return '';
+  }
+  return '';
+}
+
 export function clampLayerPx(value: number | undefined, min: number, max: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
   return Math.round(clamp(value, min, max));

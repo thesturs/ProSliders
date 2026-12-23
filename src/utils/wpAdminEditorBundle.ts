@@ -32,6 +32,8 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   border-radius: 0;
   min-height: 100vh;
   height: 100vh;
+  min-height: 100dvh;
+  height: 100dvh;
 }
 
 .ps-num {
@@ -293,7 +295,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 .ps-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
   gap: 16px;
 }
 
@@ -410,6 +412,62 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   .ps-center-col,
   .ps-inspector-body {
     overflow: visible;
+  }
+  .ps-sidebar-left,
+  .ps-sidebar-right {
+    border-right: 0;
+    border-left: 0;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .ps-icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media (max-width: 782px) {
+  .prosliders-admin-app:not(.is-fullscreen) {
+    margin: 10px 0 16px 0;
+    border-radius: 6px;
+  }
+  .ps-topbar {
+    padding: 10px 12px;
+  }
+  .ps-dashboard-body {
+    padding: 12px;
+  }
+  .ps-search {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .ps-track-row {
+    grid-template-columns: 96px minmax(0, 1fr) 84px;
+    gap: 6px;
+  }
+  .ps-modal-backdrop {
+    padding: 10px;
+  }
+  .ps-modal-head {
+    padding: 10px 12px;
+  }
+  .ps-modal-body {
+    padding: 12px;
+  }
+}
+
+@media (pointer: coarse) {
+  .ps-btn {
+    min-height: 40px;
+  }
+  .ps-btn-sm {
+    min-height: 36px;
+  }
+  .ps-icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .ps-seg-btn {
+    min-height: 34px;
   }
 }
 
@@ -684,11 +742,11 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 }
 
 .ps-canvas-frame.device-tablet {
-  max-width: 620px;
+  max-width: 768px;
 }
 
 .ps-canvas-frame.device-mobile {
-  max-width: 360px;
+  max-width: 390px;
 }
 
 .ps-content-box {
@@ -747,6 +805,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 .ps-canvas-layer {
   position: absolute;
   cursor: move;
+  touch-action: none;
   border: 1px dashed transparent;
   transition: border-color 120ms ease;
 }
@@ -821,14 +880,21 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   position: absolute;
   top: 50%;
   right: -7px;
-  width: 10px;
-  height: 24px;
+  width: 12px;
+  height: 28px;
   transform: translateY(-50%);
   border-radius: 3px;
   background: #ffffff;
   border: 2px solid #2563eb;
   cursor: ew-resize;
+  touch-action: none;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+}
+
+.ps-resize-handle::before {
+  content: "";
+  position: absolute;
+  inset: -10px;
 }
 
 .ps-canvas-layer.is-overlay .ps-resize-handle {
@@ -1002,10 +1068,11 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   color: #64748b;
 }
 
-.ps-input,
-.ps-select,
-.ps-textarea {
+.prosliders-admin-app .ps-input,
+.prosliders-admin-app .ps-select,
+.prosliders-admin-app .ps-textarea {
   width: 100%;
+  max-width: 100%;
   min-height: 32px;
   padding: 5px 8px;
   border: 1px solid #e2e8f0;
@@ -1013,6 +1080,8 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   background: #ffffff;
   color: #0f172a;
   font-size: 12px;
+  line-height: 1.35;
+  box-shadow: none;
 }
 
 .ps-textarea {
@@ -1047,6 +1116,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
   width: 100%;
   max-width: 1040px;
   max-height: 92vh;
+  max-height: 92dvh;
   background: #ffffff;
   border-radius: 12px;
   overflow: hidden;
@@ -1086,6 +1156,7 @@ export function generateWordPressAdminEditorCss(config: WordPressPluginConfig): 
 
 .ps-modal-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -1262,6 +1333,14 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     syncError: null,
     syncMeta: cfg.syncMeta && typeof cfg.syncMeta === 'object' ? cfg.syncMeta : null,
     bundledCount: Number.isFinite(Number(cfg.bundledCount)) ? Number(cfg.bundledCount) : 0,
+    updaterModalOpen: false,
+    updaterBusy: false,
+    updaterCheckBusy: false,
+    updaterError: null,
+    updaterConvertedNotice: '',
+    updater: cfg.updater && typeof cfg.updater === 'object' ? deepClone(cfg.updater) : null,
+    updaterDraftEnabled: cfg.updater && typeof cfg.updater.enabled === 'boolean' ? cfg.updater.enabled : true,
+    updaterDraftUrl: (cfg.updater && typeof cfg.updater.manifestUrl === 'string') ? cfg.updater.manifestUrl : '',
     toastMessage: '',
     toastTimer: null,
   };
@@ -1285,7 +1364,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var trimmed = raw.trim();
     if (!trimmed) return '';
     if (/[\\r\\n"'()]/.test(trimmed)) return '';
-    if (trimmed.startsWith('#') || trimmed.startsWith('/')) {
+    if (trimmed.startsWith('#') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
       return trimmed;
     }
     if (allowImageData && /^data:image\\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
@@ -2093,6 +2172,114 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       });
   }
 
+  function normalizeDriveManifestUrl(raw) {
+    var trimmed = String(raw || '').trim();
+    if (!trimmed) return { ok: true, normalizedUrl: '', wasConverted: false };
+    var parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch (e) {
+      return { ok: false, message: 'Enter a valid HTTPS Google Drive link.' };
+    }
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, message: 'Update Manifest URL must use HTTPS (drive.google.com or drive.usercontent.google.com).' };
+    }
+    var host = (parsed.hostname || '').toLowerCase();
+    if (host !== 'drive.google.com' && host !== 'drive.usercontent.google.com' && host !== 'docs.google.com') {
+      return { ok: false, message: 'Only trusted Google Drive HTTPS links (drive.google.com or drive.usercontent.google.com) are allowed.' };
+    }
+    if (/\\/drive\\/(?:u\\/\\d+\\/)?folders\\//i.test(parsed.pathname) || /\\/folderview/i.test(parsed.pathname)) {
+      return { ok: false, message: 'That looks like a Google Drive folder link. Paste the share link for prosliders-update-manifest.json instead.' };
+    }
+    var fileId = '';
+    var pathMatch = parsed.pathname.match(/\\/(?:file\\/)?d\\/([a-zA-Z0-9_-]{10,128})(?:\\/|$)/);
+    if (pathMatch && pathMatch[1]) {
+      fileId = pathMatch[1];
+    } else {
+      var qId = (parsed.searchParams.get('id') || '').trim();
+      if (/^[a-zA-Z0-9_-]{10,128}$/.test(qId)) fileId = qId;
+    }
+    if (!fileId) {
+      return { ok: false, message: 'Could not extract a valid Google Drive file ID (10-128 characters). Paste a Google Drive file share link or direct download URL.' };
+    }
+    var normalized = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fileId);
+    return { ok: true, normalizedUrl: normalized, wasConverted: normalized !== trimmed };
+  }
+
+  function handleSaveUpdaterSettings() {
+    var norm = normalizeDriveManifestUrl(state.updaterDraftUrl);
+    if (!norm.ok) {
+      state.updaterError = norm.message;
+      state.updaterConvertedNotice = '';
+      render();
+      return;
+    }
+    state.updaterDraftUrl = norm.normalizedUrl;
+    state.updaterBusy = true;
+    state.updaterError = null;
+    state.updaterConvertedNotice = norm.wasConverted
+      ? 'Converted Google Drive share link to direct download URL.'
+      : '';
+    render();
+    apiRequest('updater', {
+      method: 'POST',
+      body: JSON.stringify({
+        enabled: !!state.updaterDraftEnabled,
+        manifestUrl: norm.normalizedUrl,
+      }),
+    })
+      .then(function (res) {
+        if (res && typeof res === 'object') {
+          state.updater = res;
+          state.updaterDraftEnabled = !!res.enabled;
+          state.updaterDraftUrl = res.manifestUrl || '';
+          if (res.wasConverted) {
+            state.updaterConvertedNotice = 'Converted Google Drive share link to direct download URL.';
+          }
+        }
+        showToast(
+          norm.wasConverted
+            ? 'Converted Drive share link and saved update feed settings.'
+            : 'Saved Google Drive update feed settings.'
+        );
+      })
+      .catch(function (err) {
+        state.updaterError = err.message || 'Could not save update settings.';
+      })
+      .finally(function () {
+        state.updaterBusy = false;
+        render();
+      });
+  }
+
+  function handleCheckUpdatesNow() {
+    state.updaterCheckBusy = true;
+    state.updaterError = null;
+    render();
+    apiRequest('updater/check', { method: 'POST' })
+      .then(function (res) {
+        if (res && typeof res === 'object') {
+          state.updater = res;
+          state.updaterDraftEnabled = !!res.enabled;
+          state.updaterDraftUrl = res.manifestUrl || '';
+          if (res.lastError) {
+            state.updaterError = res.lastError;
+          } else if (res.updateAvailable) {
+            showToast('Update v' + (res.remoteVersion || '') + ' is available on WordPress Plugins.');
+          } else {
+            showToast('ProSliders is up to date (v' + (res.installedVersion || cfg.version || '') + ').');
+          }
+        }
+      })
+      .catch(function (err) {
+        state.updaterError = err.message || 'Could not check Google Drive for updates.';
+      })
+      .finally(function () {
+        state.updaterCheckBusy = false;
+        render();
+      });
+  }
+
   function parseHexRgb(hex, fallback) {
     var fb = fallback || { r: 15, g: 23, b: 42 };
     if (!hex || typeof hex !== 'string') return fb;
@@ -2466,6 +2653,21 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             render();
           },
         }),
+        state.updater
+          ? el('button', {
+              type: 'button',
+              className: 'ps-btn' + (state.updater.updateAvailable ? ' ps-btn-active' : ''),
+              text: state.updater.updateAvailable ? 'Updates (New)' : 'Updates',
+              onClick: function () {
+                state.updaterModalOpen = true;
+                state.updaterError = state.updater.lastError || null;
+                state.updaterConvertedNotice = '';
+                state.updaterDraftEnabled = !!state.updater.enabled;
+                state.updaterDraftUrl = state.updater.manifestUrl || '';
+                render();
+              },
+            })
+          : null,
         el('button', {
           type: 'button',
           className: 'ps-btn',
@@ -3074,7 +3276,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       className: 'ps-canvas-frame device-' + state.device + (isFullWidthDesktop ? ' is-fullwidth' : ''),
       style: {
         height: stageHeight + 'px',
-        width: state.device === 'mobile' ? '390px' : state.device === 'tablet' ? '768px' : '100%',
+        width: state.device === 'mobile' ? 'min(100%, 390px)' : state.device === 'tablet' ? 'min(100%, 768px)' : '100%',
       },
       onClick: function () {
         state.selectedLayerId = null;
@@ -3174,28 +3376,49 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             render();
             return;
           }
-          pushUndoSnapshot();
           var rect = contentBox.getBoundingClientRect();
           var startX = e.clientX;
           var startY = e.clientY;
           var origX = box.x;
           var origY = box.y;
-          function onMove(ev) {
-            var dxPct = ((ev.clientX - startX) / rect.width) * 100;
-            var dyPct = ((ev.clientY - startY) / rect.height) * 100;
+          var moved = false;
+          var dragRaf = 0;
+          var pendingEv = null;
+          function flushDrag() {
+            dragRaf = 0;
+            var ev = pendingEv;
+            if (!ev) return;
+            pendingEv = null;
+            if (!moved) {
+              pushUndoSnapshot();
+              moved = true;
+            }
+            var dxPct = rect.width > 0 ? ((ev.clientX - startX) / rect.width) * 100 : 0;
+            var dyPct = rect.height > 0 ? ((ev.clientY - startY) / rect.height) * 100 : 0;
             updateLayerBox(lyr, state.device, { x: Math.round(origX + dxPct), y: Math.round(origY + dyPct) });
             var updatedBox = resolveLayerBox(lyr, state.device);
             layerEl.style.left = updatedBox.x + '%';
             layerEl.style.top = updatedBox.y + '%';
-            markDirty();
+          }
+          function onMove(ev) {
+            pendingEv = ev;
+            if (!dragRaf) dragRaf = window.requestAnimationFrame(flushDrag);
           }
           function onUp() {
+            if (dragRaf) {
+              window.cancelAnimationFrame(dragRaf);
+              dragRaf = 0;
+            }
+            if (pendingEv) flushDrag();
+            if (moved) markDirty();
             window.removeEventListener('pointermove', onMove);
             window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', onUp);
             render();
           }
           window.addEventListener('pointermove', onMove);
           window.addEventListener('pointerup', onUp);
+          window.addEventListener('pointercancel', onUp);
         },
       }, [buildLayerContentNode(lyr, box, fontScaleRatio, false)]);
 
@@ -3215,12 +3438,22 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
             title: 'Drag to resize layer width',
             onPointerDown: function (e) {
               e.stopPropagation();
-              pushUndoSnapshot();
               var rect = contentBox.getBoundingClientRect();
               var startPxW = layerEl.getBoundingClientRect().width;
               var startX = e.clientX;
               var startBox = resolveLayerBox(lyr, state.device);
-              function onMove(ev) {
+              var resized = false;
+              var resizeRaf = 0;
+              var pendingResizeEv = null;
+              function flushResize() {
+                resizeRaf = 0;
+                var ev = pendingResizeEv;
+                if (!ev) return;
+                pendingResizeEv = null;
+                if (!resized) {
+                  pushUndoSnapshot();
+                  resized = true;
+                }
                 var dxPx = ev.clientX - startX;
                 var dwPct = rect.width > 0 ? (dxPx / rect.width) * 100 : 0;
                 if (startBox.widthMode === 'fixed' || startBox.widthMode === 'auto') {
@@ -3242,15 +3475,26 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
                 layerEl.style.width = nextCss.width;
                 layerEl.style.minWidth = nextCss.minWidth;
                 layerEl.style.maxWidth = nextCss.maxWidth;
-                markDirty();
+              }
+              function onMove(ev) {
+                pendingResizeEv = ev;
+                if (!resizeRaf) resizeRaf = window.requestAnimationFrame(flushResize);
               }
               function onUp() {
+                if (resizeRaf) {
+                  window.cancelAnimationFrame(resizeRaf);
+                  resizeRaf = 0;
+                }
+                if (pendingResizeEv) flushResize();
+                if (resized) markDirty();
                 window.removeEventListener('pointermove', onMove);
                 window.removeEventListener('pointerup', onUp);
+                window.removeEventListener('pointercancel', onUp);
                 render();
               }
               window.addEventListener('pointermove', onMove);
               window.addEventListener('pointerup', onUp);
+              window.addEventListener('pointercancel', onUp);
             },
           })
         );
@@ -4776,7 +5020,7 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     if (!state.previewProject) return null;
     var proj = state.previewProject;
     var slide = proj.slides[state.previewSlideIdx] || proj.slides[0];
-    var maxW = state.previewDevice === 'mobile' ? '390px' : state.previewDevice === 'tablet' ? '768px' : '100%';
+    var maxW = state.previewDevice === 'mobile' ? 'min(100%, 390px)' : state.previewDevice === 'tablet' ? 'min(100%, 768px)' : '100%';
     var h = state.previewDevice === 'mobile' ? proj.mobileHeight || 460 : state.previewDevice === 'tablet' ? proj.tabletHeight || 500 : Math.min(proj.height || 580, 520);
 
     var prevLayout = resolveProjectLayout(proj);
@@ -4859,7 +5103,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       stage.appendChild(overlayNode);
     }
 
-    return el('div', { className: 'ps-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Live slider preview' }, [
+    return el('div', {
+      className: 'ps-modal-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': 'Live slider preview',
+      onClick: function (e) {
+        if (e.target === e.currentTarget) {
+          closePreviewModal();
+          render();
+        }
+      },
+    }, [
       el('div', { className: 'ps-modal is-preview-dark' }, [
         el('div', { className: 'ps-modal-head' }, [
           el('div', {}, [
@@ -4934,7 +5189,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
       'aria-label': 'Choose Smart Slider 3 .ss3 or JSON archive',
     });
 
-    return el('div', { className: 'ps-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Import Smart Slider 3 archive' }, [
+    return el('div', {
+      className: 'ps-modal-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': 'Import Smart Slider 3 archive',
+      onClick: function (e) {
+        if (e.target === e.currentTarget) {
+          state.importModalOpen = false;
+          render();
+        }
+      },
+    }, [
       el('div', { className: 'ps-modal ps-modal-sm' }, [
         el('div', { className: 'ps-modal-head' }, [
           el('strong', { text: 'Import Smart Slider 3 (.ss3) Archive' }),
@@ -5014,7 +5280,18 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
 
   function renderSyncModal() {
     if (!state.syncModalOpen) return null;
-    return el('div', { className: 'ps-modal-backdrop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Sync Studio Bundle' }, [
+    return el('div', {
+      className: 'ps-modal-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': 'Sync Studio Bundle',
+      onClick: function (e) {
+        if (e.target === e.currentTarget) {
+          state.syncModalOpen = false;
+          render();
+        }
+      },
+    }, [
       el('div', { className: 'ps-modal ps-modal-sm' }, [
         el('div', { className: 'ps-modal-head' }, [
           el('strong', { text: 'Sync Sliders from Studio Plugin Bundle' }),
@@ -5068,6 +5345,188 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     ]);
   }
 
+  function renderUpdaterModal() {
+    if (!state.updaterModalOpen || !state.updater) return null;
+    var u = state.updater;
+    var pluginsHref = sanitizeSafeUrl(u.pluginsUrl || cfg.pluginsUrl || '', false);
+    var statusText = !u.manifestUrl
+      ? 'No Drive Manifest URL configured'
+      : u.updateAvailable
+      ? 'Update available: v' + (u.remoteVersion || '') + (u.remoteBuildId ? ' (Build ' + u.remoteBuildId + ')' : '')
+      : u.lastStatus === 'error'
+      ? 'Last check failed'
+      : u.lastCheckedAt
+      ? 'Up to date (v' + (u.installedVersion || cfg.version || '') + ')'
+      : 'Ready to check Google Drive feed';
+
+    return el('div', {
+      className: 'ps-modal-backdrop',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': 'Google Drive Plugin Updates',
+      onClick: function (e) {
+        if (e.target === e.currentTarget) {
+          state.updaterModalOpen = false;
+          render();
+        }
+      },
+    }, [
+      el('div', { className: 'ps-modal ps-modal-sm' }, [
+        el('div', { className: 'ps-modal-head' }, [
+          el('strong', { text: 'Google Drive Updates & Auto-Updater' }),
+          el('button', {
+            type: 'button',
+            className: 'ps-btn ps-btn-sm',
+            text: 'Close',
+            onClick: function () {
+              state.updaterModalOpen = false;
+              render();
+            },
+          }),
+        ]),
+        el('div', { className: 'ps-modal-body', style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, [
+          el('div', {
+            style: {
+              padding: '10px 12px',
+              borderRadius: '8px',
+              border: '1px solid ' + (u.updateAvailable ? '#fcd34d' : '#e2e8f0'),
+              background: u.updateAvailable ? '#fffbeb' : '#f8fafc',
+              fontSize: '12.5px',
+              color: '#0f172a',
+              lineHeight: '1.5',
+            },
+          }, [
+            el('div', { style: { fontWeight: '700' }, text: statusText }),
+            el('div', {
+              className: 'ps-num',
+              style: { color: '#475569', fontSize: '11.5px', marginTop: '2px' },
+              text:
+                'Installed: v' +
+                (u.installedVersion || cfg.version || '') +
+                (u.installedBuildId ? ' (Build ' + u.installedBuildId + ')' : '') +
+                (u.lastCheckedAt ? ' · Last checked: ' + u.lastCheckedAt : ''),
+            }),
+            u.remoteSha256
+              ? el('div', {
+                  className: 'ps-num',
+                  style: { color: '#475569', fontSize: '11px', marginTop: '3px', wordBreak: 'break-all' },
+                  text: 'SHA-256 Verified Digest: ' + u.remoteSha256.slice(0, 24) + '...',
+                })
+              : null,
+          ]),
+          el('label', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: '#1e293b', cursor: 'pointer' } }, [
+            el('input', {
+              type: 'checkbox',
+              checked: !!state.updaterDraftEnabled,
+              onChange: function (e) {
+                state.updaterDraftEnabled = !!e.target.checked;
+                render();
+              },
+            }),
+            el('span', { text: 'Enable automatic Google Drive update checks' }),
+          ]),
+          el('div', { style: { display: 'flex', flexDirection: 'column', gap: '4px' } }, [
+            el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' } }, [
+              el('label', {
+                style: { fontSize: '12px', fontWeight: '600', color: '#334155' },
+                text: 'Google Drive Update Manifest URL',
+              }),
+              u.defaultManifestUrl && u.defaultManifestUrl !== state.updaterDraftUrl
+                ? el('button', {
+                    type: 'button',
+                    className: 'ps-btn ps-btn-sm',
+                    style: { minHeight: '24px', padding: '0 8px', fontSize: '11px' },
+                    text: 'Use Bundled Drive URL',
+                    onClick: function () {
+                      state.updaterDraftUrl = u.defaultManifestUrl;
+                      state.updaterError = null;
+                      state.updaterConvertedNotice = 'Restored the bundled Google Drive Manifest URL.';
+                      render();
+                    },
+                  })
+                : null,
+            ]),
+            el('input', {
+              type: 'url',
+              className: 'ps-input',
+              'data-ps-focus': 'updater-manifest-url',
+              placeholder: 'Paste a Google Drive file share link or direct manifest download URL',
+              value: state.updaterDraftUrl,
+              onInput: function (e) {
+                state.updaterDraftUrl = e.target.value;
+                state.updaterConvertedNotice = '';
+              },
+              onBlur: function (e) {
+                var val = String(e.target.value || '').trim();
+                if (!val) return;
+                var norm = normalizeDriveManifestUrl(val);
+                if (norm.ok) {
+                  state.updaterDraftUrl = norm.normalizedUrl;
+                  state.updaterError = null;
+                  state.updaterConvertedNotice = norm.wasConverted
+                    ? 'Converted Google Drive share link to direct download URL.'
+                    : '';
+                  render();
+                } else {
+                  state.updaterError = norm.message;
+                  state.updaterConvertedNotice = '';
+                  render();
+                }
+              },
+            }),
+            el('div', {
+              style: { fontSize: '11px', color: '#64748b' },
+              text: 'Standard Google Drive file share links (/file/d/.../view) are automatically converted to direct download URLs.',
+            }),
+          ]),
+          state.updaterConvertedNotice
+            ? el('div', {
+                style: {
+                  padding: '8px 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #a7f3d0',
+                  background: '#ecfdf5',
+                  color: '#065f46',
+                  fontSize: '11.5px',
+                  fontWeight: '600',
+                },
+                text: state.updaterConvertedNotice,
+              })
+            : null,
+          state.updaterError
+            ? el('div', { style: { color: '#b91c1c', fontSize: '12px', fontWeight: '600' }, text: state.updaterError })
+            : null,
+          el('div', { className: 'ps-topbar-group', style: { justifyContent: 'space-between', marginTop: '4px' } }, [
+            pluginsHref
+              ? el('a', {
+                  href: pluginsHref,
+                  className: 'ps-btn',
+                  style: { textDecoration: 'none' },
+                  text: 'Open WordPress Plugins',
+                })
+              : el('span'),
+            el('div', { className: 'ps-topbar-group' }, [
+              el('button', {
+                type: 'button',
+                className: 'ps-btn',
+                disabled: state.updaterBusy || state.updaterCheckBusy,
+                text: state.updaterBusy ? 'Saving...' : 'Save Settings',
+                onClick: handleSaveUpdaterSettings,
+              }),
+              el('button', {
+                type: 'button',
+                className: 'ps-btn ps-btn-primary',
+                disabled: state.updaterCheckBusy || state.updaterBusy || !state.updaterDraftUrl.trim(),
+                text: state.updaterCheckBusy ? 'Checking...' : 'Check for Updates Now',
+                onClick: handleCheckUpdatesNow,
+              }),
+            ]),
+          ]),
+        ]),
+      ]),
+    ]);
+  }
+
   function render() {
     var activeFocusKey =
       document.activeElement &&
@@ -5094,9 +5553,11 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
     var previewModal = renderPreviewModal();
     var importModal = renderImportModal();
     var syncModal = renderSyncModal();
+    var updaterModal = renderUpdaterModal();
     if (previewModal) nodes.push(previewModal);
     if (importModal) nodes.push(importModal);
     if (syncModal) nodes.push(syncModal);
+    if (updaterModal) nodes.push(updaterModal);
     root.replaceChildren.apply(root, nodes);
 
     for (var ri = 0; ri < scrollSelectors.length; ri++) {
@@ -5141,12 +5602,28 @@ export function generateWordPressAdminEditorJs(config: WordPressPluginConfig): s
         render();
         return;
       }
+      if (state.updaterModalOpen) {
+        state.updaterModalOpen = false;
+        render();
+        return;
+      }
       if (state.isFullscreen) {
         state.isFullscreen = false;
         render();
         return;
       }
     }
+    if (state.previewProject) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        previewGoTo(state.previewSlideIdx + 1, 'next');
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        previewGoTo(state.previewSlideIdx - 1, 'prev');
+      }
+      return;
+    }
+    if (state.importModalOpen || state.syncModalOpen || state.updaterModalOpen) return;
     if (state.view !== 'editor' || !state.activeProject) return;
     var tag = document.activeElement && document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;

@@ -26,7 +26,7 @@ interface DashboardViewProps {
   onExportSS3: (project: SliderProject) => void;
 }
 
-export function DashboardView({
+export const DashboardView = React.memo(function DashboardView({
   projects,
   onOpenEditor,
   onCreateBlank,
@@ -201,7 +201,7 @@ export function DashboardView({
           aria-label="Slider project cards"
           className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
         >
-          {filtered.map((project) => {
+          {filtered.map((project, idx) => {
             const cover = project.slides[0];
             const overlayLayersCount = project.staticOverlay?.enabled
               ? project.staticOverlay.layers.length
@@ -222,6 +222,9 @@ export function DashboardView({
                       src={cover.background.imageUrl}
                       alt={project.name}
                       referrerPolicy="no-referrer"
+                      loading={idx < 3 ? 'eager' : 'lazy'}
+                      decoding="async"
+                      fetchPriority={idx === 0 ? 'high' : 'auto'}
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   ) : (
@@ -338,7 +341,7 @@ export function DashboardView({
                         type="button"
                         onClick={() => onExportSS3(project)}
                         aria-label={`Export ${project.name} as .ss3`}
-                        className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                       >
                         <Download className="h-4 w-4" />
                       </button>
@@ -346,7 +349,7 @@ export function DashboardView({
                         type="button"
                         onClick={() => onDuplicateProject(project.id)}
                         aria-label={`Duplicate ${project.name}`}
-                        className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
                       >
                         <Copy className="h-4 w-4" />
                       </button>
@@ -354,7 +357,7 @@ export function DashboardView({
                         type="button"
                         onClick={() => onDeleteProject(project.id)}
                         aria-label={`Delete ${project.name}`}
-                        className="rounded-md p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-md text-slate-500 hover:bg-red-50 hover:text-red-600"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -368,4 +371,4 @@ export function DashboardView({
       )}
     </main>
   );
-}
+});

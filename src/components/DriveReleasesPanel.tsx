@@ -1,0 +1,1311 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  CloudUpload,
+  Copy,
+  ExternalLink,
+  FolderOpen,
+  FolderPlus,
+  Loader2,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import type { SliderProject } from '../types/slider';
+import {
+  clearCachedAccessToken,
+  googleSignIn,
+  initAuth,
+  logout,
+  type GoogleAuthUser,
+} from '../utils/googleAuth';
+import {
+  buildDriveFolderUrl,
+  buildDriveManifestDownloadUrl,
+  createDriveReleaseFolder,
+  DriveAuthExpiredError,
+  initializeDriveManifestFile,
+  inspectDriveFolderReleases,
+  openGoogleDriveFolderPicker,
+  publishPluginReleaseToDrive,
+  sanitizePluginSlug,
+  validateSemanticVersion,
+  type DriveFolderInspection,
+  type DriveUpdaterSettings,
+  type PublishStepId,
+} from '../utils/googleDrivePublisher';
+import {
+  buildWordPressPluginZipBytes,
+  computePluginBuildId,
+  type WordPressPluginConfig,
+} from '../utils/wpPluginGenerator';
+import { formatByteSize } from '../utils/assetMinifier';
+import { EmbeddedUpdaterCard } from './EmbeddedUpdaterCard';
+
+interface DriveReleasesPanelProps {
+  projects: SliderProject[];
+  config: WordPressPluginConfig;
+  driveSettings: DriveUpdaterSettings;
+  onChangeConfig: (updater: (prev: WordPressPluginConfig) => WordPressPluginConfig) => void;
+  onChangeDriveSettings: (updater: (prev: DriveUpdaterSettings) => DriveUpdaterSettings) => void;
+  onNotify: (message: string) => void;
+}
+
+const PUBLISH_STEPS: Array<{ id: PublishStepId; label: string }> = [
+  { id: 'reserve-manifest', label: 'Reserve manifest' },
+  { id: 'compile-and-hash', label: 'Compile & SHA-256' },
+  { id: 'upload-zip', label: 'Upload ZIP' },
+  { id: 'publish-manifest', label: 'Publish feed' },
+];
+
+export const DriveReleasesPanel = React.memo(function DriveReleasesPanel({
+  projects,
+  config,
+  driveSettings,
+  onChangeConfig,
+  onChangeDriveSettings,
+  onNotify,
+}: DriveReleasesPanelProps) {
+  const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [needsAuth, setNeedsAuth] = useState(true);
+  const [user, setUser] = useState<GoogleAuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+
+  const [isInspectingFolder, setIsInspectingFolder] = useState(false);
+  const [folderInspection, setFolderInspection] = useState<DriveFolderInspection | null>(null);
+  const [driveError, setDriveError] = useState<string | null>(null);
+
+  const [isOpeningPicker, setIsOpeningPicker] = useState(false);
+  const [createFolderModalOpen, setCreateFolderModalOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('ProSliders Releases');
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+
+  const [initManifestModalOpen, setInitManifestModalOpen] = useState(false);
+  const [isInitializingManifest, setIsInitializingManifest] = useState(false);
+
+  const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
+  const [activePublishStep, setActivePublishStep] = useState<PublishStepId | null>(null);
+  const [publishStatusMessage, setPublishStatusMessage] = useState('');
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const slug = sanitizePluginSlug(config.pluginSlug);
+  const versionValid = validateSemanticVersion(config.version);
+
+  const previewBuildId = useMemo(
+    () => computePluginBuildId(JSON.stringify(projects, null, 2), config.version),
+    [projects, config.version]
+  );
+
+  useEffect(() => {
+    const unsubscribe = initAuth(
+      (signedInUser, accessToken) => {
+        setUser(signedInUser);
+        setToken(accessToken);
+        setNeedsAuth(false);
+        setIsCheckingAuth(false);
+      },
+      () => {
+        setUser(null);
+        setToken(null);
+        setNeedsAuth(true);
+        setIsCheckingAuth(false);
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const handleAuthExpired = useCallback((message?: string) => {
+    clearCachedAccessToken();
+    setToken(null);
+    setUser(null);
+    setNeedsAuth(true);
+    setFolderInspection(null);
+    setPublishConfirmOpen(false);
+    setCreateFolderModalOpen(false);
+    setInitManifestModalOpen(false);
+    setAuthNotice(
+      message || 'Your Google Drive session expired. Sign in again to browse folders or publish updates.'
+    );
+  }, []);
+
+  const refreshFolderInspection = useCallback(
+    async (accessToken: string, folderId: string) => {
+      if (!folderId) {
+        setFolderInspection(null);
+        return;
+      }
+      setIsInspectingFolder(true);
+      setDriveError(null);
+      try {
+        const result = await inspectDriveFolderReleases(accessToken, folderId, slug);
+        setFolderInspection(result);
+        onChangeDriveSettings((prev) => {
+          const nextManifestId = result.manifestFile?.id || prev.manifestFileId;
+          const nextManifestUrl = nextManifestId
+            ? buildDriveManifestDownloadUrl(nextManifestId)
+            : prev.manifestUrl;
+          const nextLatestZipId = result.latestZipFile?.id || prev.latestZipFileId;
+          const nextEnabled = result.manifestFile?.id ? true : prev.enabled;
+          if (
+            nextManifestId === prev.manifestFileId &&
+            nextManifestUrl === prev.manifestUrl &&
+            nextLatestZipId === prev.latestZipFileId &&
+            nextEnabled === prev.enabled
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            enabled: nextEnabled,
+            manifestFileId: nextManifestId,
+            manifestUrl: nextManifestUrl,
+            latestZipFileId: nextLatestZipId,
+          };
+        });
+        if (result.manifestFile?.id) {
+          onChangeConfig((prev) =>
+            prev.includeAutoUpdater ? prev : { ...prev, includeAutoUpdater: true }
+          );
+        }
+      } catch (err) {
+        if (err instanceof DriveAuthExpiredError) {
+          handleAuthExpired(err.message);
+        } else {
+          setDriveError(
+            err instanceof Error
+              ? err.message
+              : 'Could not read the selected Google Drive folder. Check your permissions and try again.'
+          );
+        }
+      } finally {
+        setIsInspectingFolder(false);
+      }
+    },
+    [slug, onChangeDriveSettings, onChangeConfig, handleAuthExpired]
+  );
+
+  useEffect(() => {
+    if (!needsAuth && token && driveSettings.driveFolderId) {
+      void refreshFolderInspection(token, driveSettings.driveFolderId);
+    }
+  }, [needsAuth, token, driveSettings.driveFolderId, refreshFolderInspection]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (publishConfirmOpen && !isPublishing) {
+          setPublishConfirmOpen(false);
+        } else if (initManifestModalOpen && !isInitializingManifest) {
+          setInitManifestModalOpen(false);
+        } else if (createFolderModalOpen && !isCreatingFolder) {
+          setCreateFolderModalOpen(false);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    publishConfirmOpen,
+    isPublishing,
+    initManifestModalOpen,
+    isInitializingManifest,
+    createFolderModalOpen,
+    isCreatingFolder,
+  ]);
+
+  const handleGoogleSignIn = async () => {
+    setIsSigningIn(true);
+    setAuthNotice(null);
+    setDriveError(null);
+    try {
+      const result = await googleSignIn();
+      setUser(result.user);
+      setToken(result.accessToken);
+      setNeedsAuth(false);
+      onNotify(`Connected Google Drive as ${result.user.email || result.user.displayName || 'Google User'}.`);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+      setAuthNotice(message);
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await logout();
+    setUser(null);
+    setToken(null);
+    setNeedsAuth(true);
+    setFolderInspection(null);
+    setAuthNotice(null);
+    setDriveError(null);
+    onNotify('Disconnected Google Drive session.');
+  };
+
+  const handleBrowseFolders = async () => {
+    if (!token) {
+      handleAuthExpired();
+      return;
+    }
+    setIsOpeningPicker(true);
+    setDriveError(null);
+    try {
+      const picked = await openGoogleDriveFolderPicker(token);
+      if (picked) {
+        onChangeDriveSettings((prev) => ({
+          ...prev,
+          driveFolderId: picked.id,
+          driveFolderName: picked.name,
+          manifestFileId: prev.driveFolderId === picked.id ? prev.manifestFileId : '',
+          manifestUrl: prev.driveFolderId === picked.id ? prev.manifestUrl : '',
+          latestZipFileId: prev.driveFolderId === picked.id ? prev.latestZipFileId : '',
+          lastFolderWebViewLink: buildDriveFolderUrl(picked.id),
+        }));
+        onNotify(`Selected Google Drive folder "${picked.name}".`);
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        handleAuthExpired(err.message);
+      } else {
+        setDriveError(
+          err instanceof Error
+            ? err.message
+            : 'Could not open Google Drive Folder Picker. Please retry.'
+        );
+      }
+    } finally {
+      setIsOpeningPicker(false);
+    }
+  };
+
+  const handleConfirmCreateFolder = async () => {
+    if (!token) {
+      handleAuthExpired();
+      return;
+    }
+    const cleanName = newFolderName.trim() || 'ProSliders Releases';
+    setIsCreatingFolder(true);
+    setDriveError(null);
+    try {
+      const created = await createDriveReleaseFolder(token, cleanName);
+      onChangeDriveSettings((prev) => ({
+        ...prev,
+        driveFolderId: created.id,
+        driveFolderName: created.name,
+        manifestFileId: '',
+        manifestUrl: '',
+        latestZipFileId: '',
+        lastFolderWebViewLink: created.webViewLink,
+      }));
+      setCreateFolderModalOpen(false);
+      onNotify(`Created Google Drive folder "${created.name}".`);
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        handleAuthExpired(err.message);
+      } else {
+        setDriveError(
+          err instanceof Error ? err.message : 'Could not create the Google Drive folder.'
+        );
+      }
+    } finally {
+      setIsCreatingFolder(false);
+    }
+  };
+
+  const handleConfirmInitializeManifest = async () => {
+    if (!token || !driveSettings.driveFolderId) {
+      handleAuthExpired();
+      return;
+    }
+    setIsInitializingManifest(true);
+    setDriveError(null);
+    try {
+      const initialized = await initializeDriveManifestFile({
+        accessToken: token,
+        folderId: driveSettings.driveFolderId,
+        slug,
+        pluginName: config.pluginName || 'ProSliders',
+        version: config.version.trim() || '1.9.4',
+        testedUpTo: config.testedUpTo,
+        requiresPhp: config.requiresPhp,
+        bundledSlidersCount: projects.length,
+      });
+      onChangeConfig((prev) => ({
+        ...prev,
+        includeAutoUpdater: true,
+        updateManifestUrl: initialized.manifestUrl,
+      }));
+      onChangeDriveSettings((prev) => ({
+        ...prev,
+        enabled: true,
+        manifestFileId: initialized.manifestFileId,
+        manifestUrl: initialized.manifestUrl,
+        manualOverrideEnabled: false,
+      }));
+      setInitManifestModalOpen(false);
+      await refreshFolderInspection(token, driveSettings.driveFolderId);
+      onNotify(
+        `Initialized ${slug}-update-manifest.json and auto-filled the Update Manifest URL.`
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        handleAuthExpired(err.message);
+      } else {
+        setDriveError(
+          err instanceof Error
+            ? err.message
+            : 'Could not initialize the update manifest in Google Drive.'
+        );
+      }
+    } finally {
+      setIsInitializingManifest(false);
+    }
+  };
+
+  const handleConfirmPublish = async () => {
+    if (!token || !driveSettings.driveFolderId) {
+      handleAuthExpired();
+      return;
+    }
+    setPublishConfirmOpen(false);
+    setIsPublishing(true);
+    setDriveError(null);
+    setActivePublishStep('reserve-manifest');
+    setPublishStatusMessage('Preparing release...');
+
+    try {
+      const versionedName = `${slug}-v${config.version.trim()}.zip`;
+      const existingVersioned = folderInspection?.versionedZipFiles.find(
+        (f) => f.name === versionedName
+      );
+
+      const result = await publishPluginReleaseToDrive({
+        accessToken: token,
+        folderId: driveSettings.driveFolderId,
+        slug,
+        pluginName: config.pluginName || 'ProSliders',
+        version: config.version.trim(),
+        testedUpTo: config.testedUpTo,
+        requiresPhp: config.requiresPhp,
+        bundledSlidersCount: projects.length,
+        releaseNotes: driveSettings.releaseNotes,
+        keepVersionedArchives: driveSettings.keepVersionedArchives,
+        existingManifestFileId:
+          folderInspection?.manifestFile?.id || driveSettings.manifestFileId || undefined,
+        existingLatestZipFileId:
+          folderInspection?.latestZipFile?.id || driveSettings.latestZipFileId || undefined,
+        existingVersionedZipFileId: existingVersioned?.id,
+        compilePluginZip: async (manifestUrl: string) => {
+          const buildConfig: WordPressPluginConfig = {
+            ...config,
+            includeAutoUpdater: true,
+            updateManifestUrl: manifestUrl,
+          };
+          const zipBytes = await buildWordPressPluginZipBytes(projects, buildConfig);
+          const buildId = computePluginBuildId(
+            JSON.stringify(projects, null, 2),
+            buildConfig.version
+          );
+          return { zipBytes, buildId };
+        },
+        onStep: (step, message) => {
+          setActivePublishStep(step);
+          setPublishStatusMessage(message);
+        },
+      });
+
+      onChangeConfig((prev) => ({
+        ...prev,
+        includeAutoUpdater: true,
+        updateManifestUrl: result.manifestUrl,
+      }));
+      onChangeDriveSettings((prev) => ({
+        ...prev,
+        enabled: true,
+        manifestFileId: result.manifestFileId,
+        manifestUrl: result.manifestUrl,
+        manualOverrideEnabled: false,
+        latestZipFileId: result.latestZipFileId,
+        lastPublishedVersion: config.version.trim(),
+        lastPublishedBuildId: result.buildId,
+        lastPublishedAt: result.publishedAt,
+        lastPublishedSha256: result.sha256,
+        lastPublishedZipSize: result.zipSizeBytes,
+        lastFolderWebViewLink: result.folderUrl,
+      }));
+
+      await refreshFolderInspection(token, driveSettings.driveFolderId);
+      onNotify(
+        `Published ${config.pluginName || 'ProSliders'} v${config.version.trim()} to Google Drive (${formatByteSize(result.zipSizeBytes)}).`
+      );
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) {
+        handleAuthExpired(err.message);
+      } else {
+        setDriveError(
+          err instanceof Error
+            ? err.message
+            : 'Publishing to Google Drive failed. Please verify folder access and retry.'
+        );
+      }
+    } finally {
+      setIsPublishing(false);
+      setActivePublishStep(null);
+      setPublishStatusMessage('');
+    }
+  };
+
+  const copyValue = (key: string, text: string) => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+  };
+
+  const handleToggleUpdaterEnabled = useCallback(
+    (enabled: boolean) => {
+      onChangeConfig((prev) =>
+        prev.includeAutoUpdater === enabled ? prev : { ...prev, includeAutoUpdater: enabled }
+      );
+      onChangeDriveSettings((prev) => (prev.enabled === enabled ? prev : { ...prev, enabled }));
+    },
+    [onChangeConfig, onChangeDriveSettings]
+  );
+
+  const existingManifestId = folderInspection?.manifestFile?.id || driveSettings.manifestFileId;
+  const existingLatestZipId = folderInspection?.latestZipFile?.id || driveSettings.latestZipFileId;
+  const versionedZipFilename = `${slug}-v${config.version.trim() || '1.9.4'}.zip`;
+  const existingVersionedZip = folderInspection?.versionedZipFiles.find(
+    (f) => f.name === versionedZipFilename
+  );
+
+  if (isCheckingAuth) {
+    return (
+      <div className="mt-8 rounded-xl border border-slate-200 bg-white p-10 text-center">
+        <Loader2 className="mx-auto h-6 w-6 animate-spin text-blue-600" />
+        <p className="mt-3 text-sm font-medium text-slate-700">
+          Checking Google Drive connection...
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-8 space-y-6">
+      {/* Signed-Out Connect Screen vs. Connected Account Bar */}
+      {needsAuth ? (
+        <section
+          aria-label="Connect Google Drive"
+          className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8"
+        >
+          <div className="max-w-2xl space-y-4">
+            <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-blue-700">
+              <CloudUpload className="h-4 w-4" />
+              <span>Google Drive Release Distribution</span>
+            </div>
+
+            <h2 className="text-xl font-bold tracking-tight text-slate-900">
+              Connect Google Drive to publish plugin updates automatically
+            </h2>
+
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Sign in with Google to browse your <strong>Google Drive</strong> folders using Google
+              Picker and publish compiled <strong>{config.pluginName || 'ProSliders'}</strong>{' '}
+              plugin ZIP archives alongside a cryptographically hashed{' '}
+              <code className="font-mono text-xs">{slug}-update-manifest.json</code> feed. Your
+              installed WordPress 6.7+ sites check that Drive feed natively and support one-click
+              and automatic updates right from <strong>Plugins → Installed Plugins</strong>.
+            </p>
+
+            <ul className="grid grid-cols-1 gap-2.5 pt-1 text-xs text-slate-600 sm:grid-cols-3">
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <span className="block font-semibold text-slate-900">Least-Privilege Picker</span>
+                Selects only the release folder and files managed by Studio.
+              </li>
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <span className="block font-semibold text-slate-900">SHA-256 Verified</span>
+                WordPress validates every ZIP digest before installing.
+              </li>
+              <li className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <span className="block font-semibold text-slate-900">In-Memory Session</span>
+                Access tokens never touch browser storage or plugin files.
+              </li>
+            </ul>
+
+            {authNotice && (
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{authNotice}</span>
+              </div>
+            )}
+
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isSigningIn}
+                className="inline-flex min-h-[44px] items-center gap-3 rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60"
+              >
+                <svg
+                  className="h-5 w-5 shrink-0"
+                  viewBox="0 0 48 48"
+                  aria-hidden="true"
+                >
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                  <path fill="none" d="M0 0h48v48H0z" />
+                </svg>
+                <span>{isSigningIn ? 'Connecting to Google...' : 'Sign in with Google'}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      {needsAuth ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <EmbeddedUpdaterCard
+              updaterEnabled={config.includeAutoUpdater}
+              driveSettings={driveSettings}
+              slug={slug}
+              onToggleUpdaterEnabled={handleToggleUpdaterEnabled}
+              onChangeDriveSettings={onChangeDriveSettings}
+            />
+          </div>
+          <section
+            aria-label="How installed WordPress sites update"
+            className="rounded-xl border border-slate-200 bg-white p-5 space-y-2.5 lg:col-span-5"
+          >
+            <h3 className="text-sm font-bold text-slate-900">
+              How Installed WordPress Sites Update
+            </h3>
+            <ol className="list-decimal space-y-2 pl-4 text-xs text-slate-600 leading-relaxed">
+              <li>
+                Sign in with Google and select a Drive folder to auto-fill{' '}
+                <code className="font-mono text-[11px]">{slug}-update-manifest.json</code>—or
+                expand <strong>Manual Override</strong> to paste any Drive file share link.
+              </li>
+              <li>
+                Install or upgrade with the published ZIP on WordPress, then click{' '}
+                <strong>Check for updates</strong> or enable <strong>Auto-updates</strong> right on{' '}
+                <strong>Plugins → Installed Plugins</strong>.
+              </li>
+              <li>
+                WordPress validates the HTTPS Google Drive host and{' '}
+                <code className="font-mono text-[11px]">SHA-256</code> checksum before applying
+                updates.
+              </li>
+            </ol>
+          </section>
+        </div>
+      ) : (
+        <>
+          {/* Connected Account Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <CheckCircle2 className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900 truncate">
+                  Google Drive Connected
+                  {user?.displayName ? ` · ${user.displayName}` : ''}
+                </div>
+                <div className="text-xs text-slate-500 truncate">
+                  {user?.email || 'Authenticated session active in memory'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+
+          {driveError && (
+            <div
+              role="alert"
+              className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                <span>{driveError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDriveError(null)}
+                className="rounded p-1 text-red-600 hover:bg-red-100"
+                aria-label="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Main 2-Column Release Console */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left Column: Folder Selection & Release Composer */}
+            <div className="space-y-6 lg:col-span-7">
+              {/* Target Folder Card */}
+              <section
+                aria-label="Google Drive target folder"
+                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-900">1. Target Google Drive Folder</h2>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Choose any existing folder or create a dedicated release folder in Google Drive.
+                    </p>
+                  </div>
+                  {driveSettings.driveFolderId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        token && refreshFolderInspection(token, driveSettings.driveFolderId)
+                      }
+                      disabled={isInspectingFolder}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${isInspectingFolder ? 'animate-spin' : ''}`}
+                      />
+                      <span>Refresh</span>
+                    </button>
+                  )}
+                </div>
+
+                {!driveSettings.driveFolderId ? (
+                  <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-5 text-center space-y-3">
+                    <FolderOpen className="mx-auto h-7 w-7 text-slate-400" />
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-slate-800">
+                        No Google Drive folder selected yet
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        Pick an existing folder via Google Drive Folder Picker, or create a new
+                        release folder.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleBrowseFolders}
+                        disabled={isOpeningPicker}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        <FolderOpen className="h-4 w-4" />
+                        <span>
+                          {isOpeningPicker ? 'Opening Picker...' : 'Browse Drive Folders'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreateFolderModalOpen(true)}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <FolderPlus className="h-4 w-4 text-slate-500" />
+                        <span>Create Release Folder</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <FolderOpen className="h-4 w-4 shrink-0 text-blue-600" />
+                          <span className="truncate text-sm font-semibold text-slate-900">
+                            {driveSettings.driveFolderName || 'Selected Drive Folder'}
+                          </span>
+                        </div>
+                        <div className="mt-1 font-mono text-[11px] text-slate-500 truncate">
+                          Folder ID: {driveSettings.driveFolderId}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={
+                            driveSettings.lastFolderWebViewLink ||
+                            buildDriveFolderUrl(driveSettings.driveFolderId)
+                          }
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                        >
+                          <span>Open in Drive</span>
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={handleBrowseFolders}
+                          disabled={isOpeningPicker}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                        >
+                          <span>Change Folder</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isInspectingFolder ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {[0, 1, 2].map((i) => (
+                          <div
+                            key={i}
+                            className="h-14 animate-pulse rounded-lg border border-slate-200 bg-slate-100"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 text-xs">
+                        <div className="rounded-lg border border-slate-200 px-3 py-2.5">
+                          <div className="text-[11px] text-slate-500">Update Manifest</div>
+                          <div className="mt-0.5 font-mono font-semibold text-slate-900 truncate">
+                            {existingManifestId ? `${slug}-update-manifest.json` : 'Will be created'}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 px-3 py-2.5">
+                          <div className="text-[11px] text-slate-500">Stable Latest ZIP</div>
+                          <div className="mt-0.5 font-mono font-semibold text-slate-900 truncate">
+                            {existingLatestZipId ? `${slug}.zip` : 'Will be created'}
+                          </div>
+                        </div>
+                        <div className="rounded-lg border border-slate-200 px-3 py-2.5">
+                          <div className="text-[11px] text-slate-500">Versioned Archives</div>
+                          <div className="mt-0.5 font-mono font-semibold tabular-nums text-slate-900">
+                            {folderInspection
+                              ? `${folderInspection.versionedZipFiles.length} saved`
+                              : 'Ready'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {!isInspectingFolder && folderInspection && !existingManifestId && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="font-semibold text-amber-950">
+                            No manifest file found in this folder yet
+                          </div>
+                          <p className="text-[11.5px] text-amber-900 leading-relaxed">
+                            Initialize{' '}
+                            <code className="font-mono text-[11px]">
+                              {slug}-update-manifest.json
+                            </code>{' '}
+                            now to auto-fill your permanent HTTPS manifest link right away, or
+                            publish a release below.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setInitManifestModalOpen(true)}
+                          disabled={isInitializingManifest || isPublishing}
+                          className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                        >
+                          <span>Initialize Manifest Link Now</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              {/* Release Composer Card */}
+              <section
+                aria-label="Release composer"
+                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+              >
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">2. Publish Release to Drive</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Compiles all {projects.length} studio slider{projects.length === 1 ? '' : 's'},
+                    computes a SHA-256 digest, and updates your Drive feed so WordPress detects the
+                    new release automatically.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label
+                      htmlFor="drive-release-ver"
+                      className="mb-1 block text-xs font-medium text-slate-600"
+                    >
+                      Release Version
+                    </label>
+                    <input
+                      id="drive-release-ver"
+                      type="text"
+                      value={config.version}
+                      onChange={(e) =>
+                        onChangeConfig((prev) => ({ ...prev, version: e.target.value }))
+                      }
+                      className={`w-full rounded-lg border px-3 py-2 font-mono text-xs tabular-nums text-slate-900 ${
+                        versionValid ? 'border-slate-200' : 'border-red-300 bg-red-50'
+                      }`}
+                    />
+                    {!versionValid && (
+                      <p className="mt-1 text-[11px] text-red-600">
+                        Use semantic format (e.g. 1.9.0)
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <div className="mb-1 text-xs font-medium text-slate-600">Build ID</div>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums text-slate-700">
+                      {previewBuildId}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="mb-1 text-xs font-medium text-slate-600">Bundled Sliders</div>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs tabular-nums text-slate-700">
+                      {projects.length} slider{projects.length === 1 ? '' : 's'}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="drive-release-notes"
+                    className="mb-1 block text-xs font-medium text-slate-600"
+                  >
+                    Release Notes (shown in WordPress “View version details”)
+                  </label>
+                  <textarea
+                    id="drive-release-notes"
+                    rows={3}
+                    value={driveSettings.releaseNotes}
+                    onChange={(e) =>
+                      onChangeDriveSettings((prev) => ({
+                        ...prev,
+                        releaseNotes: e.target.value,
+                      }))
+                    }
+                    placeholder="Summarize slider changes, new visual effects, or bug fixes for WordPress admins..."
+                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
+                  />
+                </div>
+
+                <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700 cursor-pointer">
+                  <span>
+                    Also keep a versioned backup archive (
+                    <code className="font-mono text-[11px] text-slate-900">
+                      {versionedZipFilename}
+                    </code>
+                    ) in the same folder
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={driveSettings.keepVersionedArchives}
+                    onChange={(e) =>
+                      onChangeDriveSettings((prev) => ({
+                        ...prev,
+                        keepVersionedArchives: e.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                  />
+                </label>
+
+                {isPublishing && (
+                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                      <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+                      <span>{publishStatusMessage || 'Publishing release...'}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {PUBLISH_STEPS.map((step, idx) => {
+                        const activeIdx = PUBLISH_STEPS.findIndex(
+                          (s) => s.id === activePublishStep
+                        );
+                        const isDone = activeIdx > idx;
+                        const isCurrent = activeIdx === idx;
+                        return (
+                          <div
+                            key={step.id}
+                            className={`rounded-md border px-2 py-1.5 text-[11px] font-medium ${
+                              isDone
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : isCurrent
+                                ? 'border-blue-300 bg-white text-blue-800'
+                                : 'border-slate-200 bg-white/60 text-slate-500'
+                            }`}
+                          >
+                            {idx + 1}. {step.label}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <span className="text-[11.5px] text-slate-500">
+                    Nothing is written to Drive until you confirm in the next step.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPublishConfirmOpen(true)}
+                    disabled={!driveSettings.driveFolderId || !versionValid || isPublishing}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+                  >
+                    <CloudUpload className="h-4 w-4" />
+                    <span>{isPublishing ? 'Publishing...' : 'Publish to Drive'}</span>
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            {/* Right Column: Embedded Updater Settings & Verified Release Feed */}
+            <div className="space-y-6 lg:col-span-5">
+              <EmbeddedUpdaterCard
+                updaterEnabled={config.includeAutoUpdater}
+                driveSettings={driveSettings}
+                slug={slug}
+                canInitializeManifest={Boolean(
+                  driveSettings.driveFolderId &&
+                    !isInspectingFolder &&
+                    folderInspection &&
+                    !existingManifestId
+                )}
+                isInitializingManifest={isInitializingManifest}
+                isBusy={isPublishing}
+                onToggleUpdaterEnabled={handleToggleUpdaterEnabled}
+                onChangeDriveSettings={onChangeDriveSettings}
+                onRequestInitializeManifest={() => setInitManifestModalOpen(true)}
+              />
+
+              <section
+                aria-label="Verified release details and WordPress setup"
+                className="rounded-xl border border-slate-200 bg-white p-5 space-y-4"
+              >
+                {driveSettings.lastPublishedVersion && (
+                  <div className="space-y-2 border-b border-slate-100 pb-4 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-bold text-slate-900">Last Published Release</h3>
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold tabular-nums text-emerald-700">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>
+                          v{driveSettings.lastPublishedVersion} · Build{' '}
+                          {driveSettings.lastPublishedBuildId}
+                        </span>
+                      </span>
+                    </div>
+                    {driveSettings.lastPublishedZipSize > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Package Size</span>
+                        <span className="font-mono tabular-nums text-slate-800">
+                          {formatByteSize(driveSettings.lastPublishedZipSize)}
+                        </span>
+                      </div>
+                    )}
+                    {driveSettings.lastPublishedAt && (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500">Published At</span>
+                        <span className="font-mono text-[11px] tabular-nums text-slate-700">
+                          {new Date(driveSettings.lastPublishedAt).toLocaleString()}
+                        </span>
+                      </div>
+                    )}
+                    {driveSettings.lastPublishedSha256 && (
+                      <div className="pt-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span>SHA-256 Digest</span>
+                          <button
+                            type="button"
+                            onClick={() => copyValue('sha256', driveSettings.lastPublishedSha256)}
+                            className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline"
+                          >
+                            {copiedKey === 'sha256' ? (
+                              <>
+                                <Check className="h-3 w-3" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <div className="mt-1 font-mono text-[10.5px] text-slate-700 break-all">
+                          {driveSettings.lastPublishedSha256}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold text-slate-900">
+                    How Installed WordPress Sites Update
+                  </h3>
+                  <ol className="list-decimal space-y-1.5 pl-4 text-xs text-slate-600 leading-relaxed">
+                    <li>
+                      Install the published ZIP once (or paste any Drive share link under{' '}
+                      <strong>WP Admin → {config.pluginName || 'ProSliders'} → Updates</strong> on
+                      an existing install).
+                    </li>
+                    <li>
+                      On <strong>WordPress → Plugins</strong>, click{' '}
+                      <strong>Check for updates</strong> anytime on the{' '}
+                      <strong>{config.pluginName || 'ProSliders'}</strong> row for an instant Drive
+                      check, click <strong>Enable auto-updates</strong> for hands-free background
+                      updates, or click <strong>Update now</strong> whenever a new release appears.
+                    </li>
+                    <li>
+                      WordPress validates the HTTPS Google Drive host and{' '}
+                      <code className="font-mono text-[11px]">SHA-256</code> checksum before
+                      extracting, then automatically merges updated Studio sliders while keeping
+                      WordPress-only sliders intact.
+                    </li>
+                  </ol>
+                </div>
+              </section>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Explicit Confirmation Modal: Create Release Folder */}
+      {createFolderModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm creating Google Drive folder"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h3 className="text-sm font-bold text-slate-900">Create Google Drive Folder?</h3>
+              <button
+                type="button"
+                onClick={() => !isCreatingFolder && setCreateFolderModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Close dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                This will create a new folder in your Google Drive root directory to store{' '}
+                <strong>{config.pluginName || 'ProSliders'}</strong> plugin packages and update
+                manifests.
+              </p>
+              <div>
+                <label
+                  htmlFor="new-drive-folder-name"
+                  className="mb-1 block text-xs font-medium text-slate-700"
+                >
+                  Folder Name
+                </label>
+                <input
+                  id="new-drive-folder-name"
+                  type="text"
+                  value={newFolderName}
+                  onChange={(e) => setNewFolderName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateFolderModalOpen(false)}
+                  disabled={isCreatingFolder}
+                  className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmCreateFolder}
+                  disabled={isCreatingFolder || !newFolderName.trim()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {isCreatingFolder && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{isCreatingFolder ? 'Creating...' : 'Confirm & Create Folder'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Confirmation Modal: Initialize Manifest Link */}
+      {initManifestModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm initializing Google Drive update manifest"
+        >
+          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h3 className="text-sm font-bold text-slate-900">
+                Initialize Update Manifest in Drive?
+              </h3>
+              <button
+                type="button"
+                onClick={() => !isInitializingManifest && setInitManifestModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Close dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-xs text-slate-600">
+              <p className="leading-relaxed">
+                This will create{' '}
+                <code className="font-mono text-slate-900">{slug}-update-manifest.json</code> inside{' '}
+                <strong className="text-slate-900">
+                  {driveSettings.driveFolderName || driveSettings.driveFolderId}
+                </strong>
+                , enable unlisted read-only link sharing, and immediately auto-fill the permanent
+                Google Drive HTTPS link across Studio and your exported plugin ZIP.
+              </p>
+              <div className="flex items-center justify-end gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setInitManifestModalOpen(false)}
+                  disabled={isInitializingManifest}
+                  className="min-h-[40px] rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmInitializeManifest}
+                  disabled={isInitializingManifest}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {isInitializingManifest && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>
+                    {isInitializingManifest ? 'Initializing...' : 'Confirm & Initialize Link'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Explicit Confirmation Modal: Publish Release to Google Drive */}
+      {publishConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm publishing plugin to Google Drive"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <h3 className="text-sm font-bold text-slate-900">
+                Publish {config.pluginName || 'ProSliders'} v{config.version.trim()} to Google
+                Drive?
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPublishConfirmOpen(false)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+                aria-label="Close confirmation dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5 text-xs text-slate-600">
+              <p className="leading-relaxed">
+                Review the exact files that will be created or updated in your Google Drive folder{' '}
+                <strong className="text-slate-900">
+                  {driveSettings.driveFolderName || driveSettings.driveFolderId}
+                </strong>
+                :
+              </p>
+
+              <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-slate-50">
+                <li className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="font-mono text-slate-900">{slug}.zip</span>
+                  <span className="font-semibold text-blue-700">
+                    {existingLatestZipId ? 'Update existing file' : 'Create new file'}
+                  </span>
+                </li>
+                {driveSettings.keepVersionedArchives && (
+                  <li className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                    <span className="font-mono text-slate-900">{versionedZipFilename}</span>
+                    <span className="font-semibold text-blue-700">
+                      {existingVersionedZip ? 'Overwrite archive' : 'Create archive copy'}
+                    </span>
+                  </li>
+                )}
+                <li className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <span className="font-mono text-slate-900">{slug}-update-manifest.json</span>
+                  <span className="font-semibold text-blue-700">
+                    {existingManifestId ? 'Update in place' : 'Create new manifest'}
+                  </span>
+                </li>
+              </ul>
+
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11.5px] text-amber-900 leading-relaxed">
+                <strong>Sharing &amp; Integrity:</strong> Published files are set to unlisted
+                read-only link sharing so your WordPress servers can fetch updates without Drive
+                credentials. Each ZIP includes a signed <code className="font-mono">SHA-256</code>{' '}
+                digest verified by WordPress prior to installation.
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPublishConfirmOpen(false)}
+                  className="min-h-[42px] rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmPublish}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-blue-600 px-5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                >
+                  <CloudUpload className="h-4 w-4" />
+                  <span>Confirm &amp; Publish</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+});

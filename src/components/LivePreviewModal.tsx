@@ -40,11 +40,25 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const [device, setDevice] = useState<DeviceMode>('desktop');
   const [isPlaying, setIsPlaying] = useState(true);
   const [isHovered, setIsHovered] = useState(false);
-  const [parallaxOffset, setParallaxOffset] = useState({ x: 0, y: 0 });
+  const [tabHidden, setTabHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden
+  );
   const [renderedStageWidth, setRenderedStageWidth] = useState<number>(1200);
   const stageContainerRef = useRef<HTMLDivElement | null>(null);
-  const touchStartXRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
+  const parallaxRafRef = useRef<number>(0);
+
+  useEffect(() => {
+    const onVisibility = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (parallaxRafRef.current) {
+        window.cancelAnimationFrame(parallaxRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!project) return;
@@ -118,9 +132,9 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
     return () => window.removeEventListener('keydown', handleKey);
   }, [project, activeIndex, goTo, onClose]);
 
-  // Autoplay interval (zero-churn single interval)
+  // Autoplay interval (pauses automatically when tab is hidden or hovered)
   useEffect(() => {
-    if (!project || !isPlaying || totalSlides <= 1) return;
+    if (!project || !isPlaying || tabHidden || totalSlides <= 1) return;
     if (project.controls.pauseOnHover && isHovered) return;
 
     const intervalMs = project.controls.autoplayIntervalMs || 5500;
@@ -129,7 +143,32 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
     }, intervalMs);
 
     return () => window.clearInterval(timer);
-  }, [project, isPlaying, isHovered, totalSlides, activeIndex, goTo]);
+  }, [project, isPlaying, isHovered, tabHidden, totalSlides, activeIndex, goTo]);
+
+  // Idle next-slide image prefetch for instant transitions without loading all slides upfront
+  useEffect(() => {
+    if (!project || totalSlides <= 1) return;
+    const nextSlide = project.slides[(activeIndex + 1) % totalSlides];
+    const nextUrl = nextSlide?.background?.imageUrl;
+    if (!nextUrl || nextSlide.background.type === 'color' || nextSlide.background.type === 'gradient') {
+      return;
+    }
+    const prefetch = () => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = nextUrl;
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      const idleId = w.requestIdleCallback(prefetch, { timeout: 1200 });
+      return () => w.cancelIdleCallback?.(idleId);
+    }
+    const t = window.setTimeout(prefetch, 250);
+    return () => window.clearTimeout(t);
+  }, [project, activeIndex, totalSlides]);
 
   if (!project) return null;
 
@@ -140,7 +179,11 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
   const isFullWidthDesktop = layout.mode === 'fullwidth' && device === 'desktop';
 
   const stageWidthStyle =
-    device === 'mobile' ? '390px' : device === 'tablet' ? '768px' : '100%';
+    device === 'mobile'
+      ? 'min(100%, 390px)'
+      : device === 'tablet'
+      ? 'min(100%, 768px)'
+      : '100%';
   const baselineStageWidth =
     device === 'mobile'
       ? 390
@@ -160,24 +203,41 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
       ? project.tabletHeight
       : Math.min(project.height, 560);
 
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!currentSlide.parallaxStrength) return;
-    const rect = e.currentTarget.getBoundingClientRect();
+    if (!currentSlide.parallaxStrength || reducedMotion) return;
+    const target = stageContainerRef.current;
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / rect.width - 0.5;
     const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setParallaxOffset({
-      x: nx * currentSlide.parallaxStrength,
-      y: ny * currentSlide.parallaxStrength,
+    const px = -nx * currentSlide.parallaxStrength;
+    const py = -ny * currentSlide.parallaxStrength;
+    if (parallaxRafRef.current) window.cancelAnimationFrame(parallaxRafRef.current);
+    parallaxRafRef.current = window.requestAnimationFrame(() => {
+      parallaxRafRef.current = 0;
+      target.style.setProperty('--ps-px', `${px.toFixed(2)}px`);
+      target.style.setProperty('--ps-py', `${py.toFixed(2)}px`);
     });
   };
 
-  const renderSlideFrame = (slide: Slide, isFocused: boolean, keySuffix: string) => {
-    const kbAnim = isFocused
-      ? getKenBurnsAnimation(slide.background.kenBurns, slide.background.kenBurnsDurationSec)
-      : undefined;
+  const renderSlideFrame = (
+    slide: Slide,
+    isFocused: boolean,
+    keySuffix: string,
+    interactive = true
+  ) => {
+    const kbAnim =
+      isFocused && !reducedMotion
+        ? getKenBurnsAnimation(slide.background.kenBurns, slide.background.kenBurnsDurationSec)
+        : undefined;
     const parallaxTransform =
-      isFocused && slide.parallaxStrength > 0
-        ? `scale(1.06) translate3d(${-parallaxOffset.x}px, ${-parallaxOffset.y}px, 0)`
+      isFocused && slide.parallaxStrength > 0 && !reducedMotion
+        ? 'scale(1.06) translate3d(var(--ps-px, 0px), var(--ps-py, 0px), 0)'
         : undefined;
 
     return (
@@ -191,6 +251,8 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
           alt={slide.background.imageAlt || slide.title}
           kbAnim={kbAnim}
           parallaxTransform={parallaxTransform}
+          priority={isFocused ? 'high' : 'low'}
+          paused={!isFocused || tabHidden}
         />
 
         {/* Contrast Scrim / Vignette / Gradient Overlay */}
@@ -268,7 +330,7 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                         : undefined
                     }
                     playKey={isFocused ? activeIndex + 1 : 0}
-                    isInteractivePreview
+                    isInteractivePreview={interactive}
                   />
                 </div>
               );
@@ -320,7 +382,10 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
             <button
               key={mode}
               type="button"
-              onClick={() => setDevice(mode)}
+              onClick={() => {
+                setPrevIndex(null);
+                setDevice(mode);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap ${
                 device === mode
                   ? 'bg-white text-slate-900'
@@ -357,15 +422,16 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
 
       {/* Interactive Slider Viewport */}
       <div
-        className={`flex flex-1 flex-col items-center justify-center overflow-auto ${
+        className={`flex flex-1 min-h-0 flex-col items-center overflow-auto ${
           isFullWidthDesktop ? 'px-0 py-6' : 'p-4 sm:p-8'
         }`}
       >
+        <div className="my-auto flex w-full shrink-0 flex-col items-center">
         <div
           ref={stageContainerRef}
           data-testid="live-preview-stage"
           data-layout-mode={layout.mode}
-          className={`relative overflow-hidden bg-slate-950 shadow-2xl transition-all duration-200 ${
+          className={`relative shrink-0 overflow-hidden bg-slate-950 shadow-2xl transition-all duration-200 ${
             isFullWidthDesktop
               ? 'border-y border-slate-800 rounded-none'
               : 'rounded-xl border border-slate-800'
@@ -377,25 +443,31 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                 ? isFullWidthDesktop
                   ? '100%'
                   : '1200px'
-                : stageWidthStyle,
+                : '100%',
             height: `${stageHeightPx}px`,
+            touchAction: 'pan-y',
           }}
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => {
             setIsHovered(false);
-            setParallaxOffset({ x: 0, y: 0 });
+            stageContainerRef.current?.style.setProperty('--ps-px', '0px');
+            stageContainerRef.current?.style.setProperty('--ps-py', '0px');
           }}
           onPointerMove={handlePointerMove}
           onTouchStart={(e) => {
-            touchStartXRef.current = e.touches[0].clientX;
+            touchStartRef.current = {
+              x: e.touches[0].clientX,
+              y: e.touches[0].clientY,
+            };
           }}
           onTouchEnd={(e) => {
-            if (touchStartXRef.current === null || !project.controls.touchSwipe) return;
-            const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-            if (Math.abs(dx) > 40) {
+            if (!touchStartRef.current || !project.controls.touchSwipe) return;
+            const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+            const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+            if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
               goTo(dx < 0 ? activeIndex + 1 : activeIndex - 1);
             }
-            touchStartXRef.current = null;
+            touchStartRef.current = null;
           }}
         >
           {/* Carousel Multi-Card Layout */}
@@ -420,20 +492,35 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                 const idx = ((activeIndex + rel) % totalSlides + totalSlides) % totalSlides;
                 const s = project.slides[idx];
                 const isCenter = rel === 0;
+                if (isCenter) {
+                  return (
+                    <div
+                      key={`${s.id}-${rel}`}
+                      className="relative h-full w-[68%] scale-100 overflow-hidden rounded-xl text-left opacity-100 ring-1 ring-white/20 transition-all duration-300"
+                    >
+                      {renderSlideFrame(s, true, `show-${activeIndex}-${rel}`, true)}
+                    </div>
+                  );
+                }
                 return (
-                  <button
+                  <div
                     key={`${s.id}-${rel}`}
-                    type="button"
-                    onClick={() => !isCenter && goTo(idx)}
-                    aria-label={isCenter ? s.title : `Switch to ${s.title}`}
-                    className={`relative h-full overflow-hidden rounded-xl text-left transition-all duration-300 ${
-                      isCenter
-                        ? 'w-[68%] opacity-100 scale-100 ring-1 ring-white/20'
-                        : 'w-[16%] opacity-55 scale-95 hover:opacity-80 cursor-pointer'
-                    }`}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => goTo(idx)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        goTo(idx);
+                      }
+                    }}
+                    aria-label={`Switch to ${s.title}`}
+                    className="relative h-full w-[16%] scale-95 cursor-pointer overflow-hidden rounded-xl text-left opacity-55 transition-all duration-300 hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-blue-400"
                   >
-                    {renderSlideFrame(s, isCenter, `show-${activeIndex}-${rel}`)}
-                  </button>
+                    <div className="pointer-events-none h-full w-full">
+                      {renderSlideFrame(s, false, `show-${activeIndex}-${rel}`, false)}
+                    </div>
+                  </div>
                 );
               })}
             </div>
@@ -567,25 +654,25 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
                 type="button"
                 onClick={() => goTo(activeIndex - 1)}
                 aria-label="Previous slide"
-                className={`absolute left-3 z-30 flex items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
+                className={`absolute left-3 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
                   device === 'mobile'
-                    ? 'bottom-3 h-9 w-9'
-                    : 'top-1/2 h-11 w-11 -translate-y-1/2'
+                    ? 'bottom-3'
+                    : 'top-1/2 -translate-y-1/2'
                 }`}
               >
-                <ChevronLeft className={device === 'mobile' ? 'h-4 w-4' : 'h-5 w-5'} />
+                <ChevronLeft className="h-5 w-5" />
               </button>
               <button
                 type="button"
                 onClick={() => goTo(activeIndex + 1)}
                 aria-label="Next slide"
-                className={`absolute right-3 z-30 flex items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
+                className={`absolute right-3 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-slate-950/65 text-white backdrop-blur-xs transition-colors hover:bg-slate-950/85 ${
                   device === 'mobile'
-                    ? 'bottom-3 h-9 w-9'
-                    : 'top-1/2 h-11 w-11 -translate-y-1/2'
+                    ? 'bottom-3'
+                    : 'top-1/2 -translate-y-1/2'
                 }`}
               >
-                <ChevronRight className={device === 'mobile' ? 'h-4 w-4' : 'h-5 w-5'} />
+                <ChevronRight className="h-5 w-5" />
               </button>
             </>
           )}
@@ -650,6 +737,7 @@ export function LivePreviewModal({ project, onClose }: LivePreviewModalProps) {
             ))}
           </div>
         )}
+        </div>
       </div>
     </div>
   );
